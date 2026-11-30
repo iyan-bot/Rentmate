@@ -1,0 +1,328 @@
+
+.customer-portal {
+  min-height: 100vh;
+  background: #f3f1eb;
+  color: #353630;
+  font-family: 'DM Sans', sans-serif;
+}
+
+.customer-header {
+  background: white;
+  padding: 18px 5%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #e9e6de;
+}
+
+.customer-brand,
+.customer-account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.customer-brand {
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.customer-brand span {
+  color: #829477;
+}
+
+.customer-account {
+  font-size: 12px;
+}
+
+.customer-account button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 13px;
+  border: none;
+  border-radius: 6px;
+  background: #829477;
+  color: white;
+}
+
+.customer-content {
+  max-width: 1200px;
+  margin: auto;
+  padding: 45px 25px;
+}
+
+.customer-welcome {
+  margin-bottom: 40px;
+}
+
+.customer-welcome span {
+  color: #829477;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+}
+
+.customer-welcome h1 {
+  max-width: 650px;
+  margin: 12px 0;
+  font-size: 34px;
+}
+
+.customer-welcome p,
+.customer-section-heading p {
+  color: #85877e;
+  font-size: 13px;
+}
+
+.customer-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.customer-section-heading h2 {
+  font-size: 21px;
+  margin-bottom: 5px;
+}
+
+.customer-equipment-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 18px;
+}
+
+.customer-equipment-card,
+.customer-booking {
+  background: white;
+  border: 1px solid #e7e3da;
+  border-radius: 11px;
+  padding: 20px;
+}
+
+.customer-equipment-icon {
+  height: 125px;
+  background: #edf0e9;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: #829477;
+  margin-bottom: 16px;
+}
+
+.customer-equipment-card > span {
+  color: #829477;
+  font-size: 11px;
+}
+
+.customer-equipment-card h3 {
+  margin: 8px 0;
+  font-size: 16px;
+}
+
+.customer-equipment-card strong {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+.customer-equipment-card button,
+.customer-booking form button {
+  background: #829477;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  padding: 11px 14px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.customer-equipment-card button {
+  width: 100%;
+}
+
+.customer-booking {
+  margin-top: 30px;
+  max-width: 550px;
+}
+
+.customer-booking h2 {
+  margin-bottom: 8px;
+}
+
+.customer-booking p {
+  color: #85877e;
+  font-size: 12px;
+  margin-bottom: 20px;
+}
+
+.customer-booking form {
+  display: grid;
+  gap: 15px;
+}
+
+.customer-booking label {
+  display: grid;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.customer-booking input {
+  padding: 11px;
+  border: 1px solid #e5e3da;
+  border-radius: 6px;
+}
+
+.customer-booking form button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+}
+
+.customer-booking form .customer-cancel {
+  background: #eee;
+  color: #555;
+}
+
+@media (max-width: 600px) {
+  .customer-header {
+    padding: 15px;
+  }
+
+  .customer-account span {
+    display: none;
+  }
+
+  .customer-content {
+    padding: 30px 16px;
+  }
+
+  .customer-welcome h1 {
+    font-size: 26px;
+  }
+}
+
+.customer-reservations {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.customer-reservation-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding: 20px;
+  background: white;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+}
+
+.customer-reservation-card h3 {
+  margin: 0 0 10px;
+}
+
+.customer-reservation-card p {
+  margin: 5px 0;
+  color: #666;
+  font-size: 14px;
+}
+
+.customer-reservation-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.reservation-status {
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #f3f4f6;
+  color: #555;
+}
+
+.reservation-status.pending {
+  background: #fff3cd;
+  color: #856404;
+}
+
+.reservation-status.approved {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.reservation-status.rejected,
+.reservation-status.cancelled {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.reservation-status.completed {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.customer-cancel {
+  padding: 9px 14px;
+  border: 1px solid #dc2626;
+  border-radius: 8px;
+  background: white;
+  color: #dc2626;
+  cursor: pointer;
+}
+
+.customer-cancel:hover {
+  background: #fee2e2;
+}
+
+@media (max-width: 600px) {
+  .customer-reservation-card {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .customer-reservation-actions {
+    align-items: flex-start;
+  }
+}
+
+/* Booking Modal */
+.booking-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+  z-index: 9999;
+}
+
+.booking-modal-overlay .customer-booking {
+  width: 100%;
+  max-width: 480px;
+  max-height: 90vh;
+  overflow-y: auto;
+  margin: 0;
+  position: relative;
+  animation: bookingPopup 0.2s ease-out;
+}
+
+@keyframes bookingPopup {
+  from {
+    opacity: 0;
+    transform: translateY(15px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
