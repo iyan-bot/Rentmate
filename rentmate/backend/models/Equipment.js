@@ -8,6 +8,11 @@ const equipmentSchema = new mongoose.Schema(
       required: true,
       trim: true
     },
+    ownerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true
+    },
     category: {
       type: String,
       required: true

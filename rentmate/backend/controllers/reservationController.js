@@ -3,7 +3,6 @@ import Reservation from "../models/Reservation.js";
 import Rental from "../models/Rental.js";
 import Equipment from "../models/Equipment.js";
 
-// Check equipment capacity for a requested date range
 const hasAvailableStock = async (equipment, startDate, endDate) => {
   const overlappingReservations = await Reservation.find({
     equipmentId: equipment._id,
@@ -11,9 +10,6 @@ const hasAvailableStock = async (equipment, startDate, endDate) => {
     startDate: { $lt: endDate },
     endDate: { $gt: startDate }
   });
-
-  // Count active manual rentals only.
-  // Rentals linked to reservations are already counted above.
   const overlappingRentals = await Rental.find({
     equipmentId: equipment._id,
     status: { $in: ["Active", "Overdue"] },
@@ -109,6 +105,17 @@ export const createReservation = async (req, res) => {
     // Find equipment without checking its current stock.
     // It may become available on the requested dates.
     const equipment = await Equipment.findById(equipmentId);
+    if (!equipment) {
+      return res.status(404).json({
+        message: "Equipment not found."
+      });
+    }
+
+    if (String(equipment.ownerId) === String(req.user.id)) {
+      return res.status(403).json({
+        message: "You cannot rent your own equipment."
+      });
+    }
 
     if (!equipment) {
       return res.status(404).json({

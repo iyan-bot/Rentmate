@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import {
   Camera,
@@ -13,11 +12,14 @@ import "./CustomerPortal.css";
 const API_URL = "http://localhost:5000/api";
 
 export default function CustomerPortal({ user, onLogout }) {
+  const customerId = user.id || user._id;
+
   const [equipment, setEquipment] = useState([]);
+  const [allEquipment, setAllEquipment] = useState([]);
   const [reservations, setReservations] = useState([]);
   const [rentalHistory, setRentalHistory] = useState([]);
   const [activeRentals, setActiveRentals] = useState([]);
-
+  const [currentPage, setCurrentPage] = useState("dashboard");
   const [damageReports, setDamageReports] = useState([]);
   const [loadingDamageReports, setLoadingDamageReports] = useState(true);
   const [damageDescription, setDamageDescription] = useState("");
@@ -32,7 +34,24 @@ export default function CustomerPortal({ user, onLogout }) {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
-  // Load available equipment
+  const [newEquipment, setNewEquipment] = useState({
+    equipmentName: "",
+    category: "",
+    description: "",
+    pricePerDay: "",
+    quantity: "",
+    condition: "Good"
+  });
+
+  const [submittingEquipment, setSubmittingEquipment] = useState(false);
+  const [equipmentMessage, setEquipmentMessage] = useState("");
+  const [editingListing, setEditingListing] = useState(null);
+  const [editName, setEditName] = useState("");
+  const [editPrice, setEditPrice] = useState("");
+  const [editQuantity, setEditQuantity] = useState("");
+  const [savingListing, setSavingListing] = useState(false);
+
+  // Load equipment and separate rentable items from the customer's own listings
   async function loadEquipment() {
     try {
       const response = await fetch(`${API_URL}/equipment`);
@@ -42,12 +61,18 @@ export default function CustomerPortal({ user, onLogout }) {
       }
 
       const data = await response.json();
+      setAllEquipment(data);
 
       setEquipment(
-        data.filter(item =>
-          item.status === "Available" &&
-          Number(item.availableQuantity ?? item.quantity ?? 0) > 0
-        )
+        data.filter((item) => {
+          const ownerId = item.ownerId?._id || item.ownerId;
+
+          return (
+            item.status === "Available" &&
+            Number(item.availableQuantity ?? item.quantity ?? 0) > 0 &&
+            String(ownerId) !== String(customerId)
+          );
+        })
       );
     } catch (error) {
       console.error("Equipment loading error:", error);
@@ -56,11 +81,116 @@ export default function CustomerPortal({ user, onLogout }) {
     }
   }
 
+  // Open the edit listing modal
+  function handleEditListing(item) {
+    setEditingListing(item);
+    setEditName(item.equipmentName || "");
+    setEditPrice(item.pricePerDay ?? "");
+    setEditQuantity(item.quantity ?? "");
+  }
+
+  // Save changes to the listing
+  async function handleSaveListing(e) {
+    e.preventDefault();
+
+    const pricePerDay = Number(editPrice);
+    const quantity = Number(editQuantity);
+    const currentQuantity = Number(editingListing.quantity ?? 0);
+    const currentAvailable = Number(editingListing.availableQuantity ?? currentQuantity);
+    const currentlyRented = Math.max(0, currentQuantity - currentAvailable);
+
+    if (
+      !editName.trim() ||
+      editPrice === "" ||
+      !Number.isFinite(pricePerDay) ||
+      pricePerDay <= 0 ||
+      editQuantity === "" ||
+      !Number.isInteger(quantity) ||
+      quantity < 1
+    ) {
+      window.alert("Enter a valid name, price, and whole number quantity of at least 1.");
+      return;
+    }
+
+    if (quantity < currentlyRented) {
+      window.alert(`You currently have ${currentlyRented} item(s) rented. Quantity cannot be lower than that.`);
+      return;
+    }
+
+    const availableQuantity = quantity - currentlyRented;
+
+    const token = localStorage.getItem("rentmateToken");
+    if (!token) {
+      window.alert("Please log in again. Your session token was not found.");
+      return;
+    }
+
+    try {
+      setSavingListing(true);
+
+      const response = await fetch(
+        `${API_URL}/equipment/${editingListing._id}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            equipmentName: editName.trim(),
+            pricePerDay,
+            quantity,
+            availableQuantity
+          })
+        }
+      );
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to update listing.");
+      }
+
+      setEditingListing(null);
+      await loadEquipment();
+    } catch (error) {
+      window.alert(error.message || "Unable to update listing.");
+    } finally {
+      setSavingListing(false);
+    }
+  }
+
+  async function handleDeleteListing(itemId) {
+    if (!window.confirm("Delete this listing?")) return;
+
+    const token = localStorage.getItem("rentmateToken");
+    if (!token) {
+      window.alert("Please log in again. Your session token was not found.");
+      return;
+    }
+
+    try {
+      const response = await fetch(`${API_URL}/equipment/${itemId}`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to delete listing.");
+      }
+
+      window.alert("Listing deleted.");
+      await loadEquipment();
+    } catch (error) {
+      window.alert(error.message);
+    }
+  }
+
   // Load customer reservations
   async function loadReservations() {
     try {
-      const customerId = user.id || user._id;
-
       const response = await fetch(
         `${API_URL}/reservations/customer/${customerId}`
       );
@@ -78,36 +208,10 @@ export default function CustomerPortal({ user, onLogout }) {
     }
   }
 
-  // Initial equipment loading and automatic refresh
+  // Initial loading and automatic refresh
   useEffect(() => {
-    let isMounted = true;
-
-    async function initialLoad() {
-      try {
-        const response = await fetch(`${API_URL}/equipment`);
-
-        if (!response.ok) {
-          throw new Error("Unable to load equipment");
-        }
-
-        const data = await response.json();
-
-        if (isMounted) {
-          setEquipment(
-            data.filter(item =>
-              item.status === "Available" &&
-              Number(item.availableQuantity ?? item.quantity ?? 0) > 0
-            )
-          );
-        }
-      } catch (error) {
-        console.error("Equipment loading error:", error);
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    }
-
-    initialLoad();
+    loadEquipment();
+    loadReservations();
 
     const handleFocus = () => {
       loadEquipment();
@@ -122,16 +226,10 @@ export default function CustomerPortal({ user, onLogout }) {
     }, 30000);
 
     return () => {
-      isMounted = false;
       window.removeEventListener("focus", handleFocus);
       clearInterval(refreshInterval);
     };
-  }, []);
-
-  // Load reservations when customer changes
-  useEffect(() => {
-    loadReservations();
-  }, [user.id, user._id]);
+  }, [customerId]);
 
   // Load customer's rentals
   useEffect(() => {
@@ -139,8 +237,6 @@ export default function CustomerPortal({ user, onLogout }) {
 
     async function fetchRentalHistory() {
       try {
-        const customerId = user.id || user._id;
-
         const response = await fetch(
           `${API_URL}/rentals/customer/${customerId}`
         );
@@ -153,11 +249,11 @@ export default function CustomerPortal({ user, onLogout }) {
 
         if (isMounted) {
           setRentalHistory(
-            data.filter(rental => rental.status === "Returned")
+            data.filter((rental) => rental.status === "Returned")
           );
 
           setActiveRentals(
-            data.filter(rental =>
+            data.filter((rental) =>
               ["Active", "Overdue"].includes(rental.status)
             )
           );
@@ -176,7 +272,7 @@ export default function CustomerPortal({ user, onLogout }) {
     return () => {
       isMounted = false;
     };
-  }, [user.id, user._id]);
+  }, [customerId]);
 
   // Cancel reservation
   async function handleCancelReservation(reservationId) {
@@ -194,22 +290,17 @@ export default function CustomerPortal({ user, onLogout }) {
           headers: {
             "Content-Type": "application/json"
           },
-          body: JSON.stringify({
-            customerId: user.id || user._id
-          })
+          body: JSON.stringify({ customerId })
         }
       );
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          data.message || "Unable to cancel reservation."
-        );
+        throw new Error(data.message || "Unable to cancel reservation.");
       }
 
       alert("Reservation cancelled successfully!");
-
       await loadReservations();
     } catch (error) {
       alert(error.message);
@@ -238,7 +329,7 @@ export default function CustomerPortal({ user, onLogout }) {
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          customerId: user.id || user._id,
+          customerId,
           equipmentId: selected._id,
           reservationDate: new Date().toISOString(),
           startDate: start.toISOString(),
@@ -277,7 +368,7 @@ export default function CustomerPortal({ user, onLogout }) {
     }
 
     const rental = activeRentals.find(
-      item => item._id === selectedRental
+      (item) => item._id === selectedRental
     );
 
     if (!rental || !rental.equipmentId?._id) {
@@ -295,7 +386,7 @@ export default function CustomerPortal({ user, onLogout }) {
         },
         body: JSON.stringify({
           rentalId: rental._id,
-          customerId: user.id || user._id,
+          customerId,
           equipmentId: rental.equipmentId._id,
           damageDescription: damageDescription.trim(),
           severity: "Moderate",
@@ -308,9 +399,7 @@ export default function CustomerPortal({ user, onLogout }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          data.message || "Failed to submit damage report."
-        );
+        throw new Error(data.message || "Failed to submit damage report.");
       }
 
       alert("Damage report submitted successfully!");
@@ -319,7 +408,7 @@ export default function CustomerPortal({ user, onLogout }) {
       setDamageDescription("");
 
       const reportsResponse = await fetch(
-        `${API_URL}/damage-reports/customer/${user.id || user._id}`
+        `${API_URL}/damage-reports/customer/${customerId}`
       );
 
       if (reportsResponse.ok) {
@@ -333,30 +422,91 @@ export default function CustomerPortal({ user, onLogout }) {
       setSubmittingDamage(false);
     }
   }
-  useEffect(() => {
-  async function loadDamageReports() {
-    try {
-      const customerId = user.id || user._id;
 
-      const response = await fetch(
-        `${API_URL}/damage-reports/customer/${customerId}`
-      );
+  // Add equipment
+  async function submitEquipment(e) {
+    e.preventDefault();
+    setSubmittingEquipment(true);
+    setEquipmentMessage("");
+
+    try {
+      const token = localStorage.getItem("rentmateToken");
+
+      const response = await fetch(`${API_URL}/equipment`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          ...newEquipment,
+          pricePerDay: Number(newEquipment.pricePerDay),
+          quantity: Number(newEquipment.quantity)
+        })
+      });
+
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
-        throw new Error("Failed to load damage reports.");
+        throw new Error(data.message || "Could not add equipment.");
       }
 
-      const data = await response.json();
-      setDamageReports(data);
+      setEquipmentMessage("Equipment added successfully.");
+
+      setNewEquipment({
+        equipmentName: "",
+        category: "",
+        description: "",
+        pricePerDay: "",
+        quantity: "",
+        condition: "Good"
+      });
+
+      await loadEquipment();
     } catch (error) {
-      console.error("Error loading damage reports:", error);
+      setEquipmentMessage(error.message);
     } finally {
-      setLoadingDamageReports(false);
+      setSubmittingEquipment(false);
     }
   }
 
-  loadDamageReports();
-}, [user]);
+  // Load damage reports
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadDamageReports() {
+      try {
+        const response = await fetch(
+          `${API_URL}/damage-reports/customer/${customerId}`
+        );
+
+        if (!response.ok) {
+          throw new Error("Failed to load damage reports.");
+        }
+
+        const data = await response.json();
+
+        if (isMounted) {
+          setDamageReports(data);
+        }
+      } catch (error) {
+        console.error("Error loading damage reports:", error);
+      } finally {
+        if (isMounted) {
+          setLoadingDamageReports(false);
+        }
+      }
+    }
+
+    loadDamageReports();
+
+    const refreshInterval = setInterval(loadDamageReports, 30000);
+
+    return () => {
+      isMounted = false;
+      clearInterval(refreshInterval);
+    };
+  }, [customerId]);
 
   return (
     <div className="customer-portal">
@@ -365,7 +515,9 @@ export default function CustomerPortal({ user, onLogout }) {
           <div className="brand-icon">
             <Camera />
           </div>
-          <div>Rent<span>Mate</span></div>
+          <div>
+            Rent<span>Mate</span>
+          </div>
         </div>
 
         <div className="customer-account">
@@ -376,281 +528,580 @@ export default function CustomerPortal({ user, onLogout }) {
         </div>
       </header>
 
+      <nav className="customer-nav">
+        <button
+          className={currentPage === "dashboard" ? "active" : ""}
+          onClick={() => setCurrentPage("dashboard")}
+        >
+          Available Equipment
+        </button>
+
+        <button
+          className={currentPage === "addEquipment" ? "active" : ""}
+          onClick={() => setCurrentPage("addEquipment")}
+        >
+          Add Equipment
+        </button>
+
+        <button
+          className={currentPage === "myListings" ? "active" : ""}
+          onClick={() => setCurrentPage("myListings")}
+        >
+          My Listings
+        </button>
+
+        <button
+          className={currentPage === "reservations" ? "active" : ""}
+          onClick={() => setCurrentPage("reservations")}
+        >
+          My Reservations
+        </button>
+
+        <button
+          className={currentPage === "history" ? "active" : ""}
+          onClick={() => setCurrentPage("history")}
+        >
+          Rental History
+        </button>
+
+        <button
+          className={currentPage === "reportDamage" ? "active" : ""}
+          onClick={() => setCurrentPage("reportDamage")}
+        >
+          Report Damage
+        </button>
+
+        <button
+          className={currentPage === "myReports" ? "active" : ""}
+          onClick={() => setCurrentPage("myReports")}
+        >
+          My Reports
+        </button>
+      </nav>
+
       <main className="customer-content">
-        <section className="customer-welcome">
-          <span>RENTMATE RENTAL SHOP</span>
-          <h1>Find the right equipment for your next project.</h1>
-          <p>Browse available equipment and submit your rental request.</p>
-        </section>
-
         {/* Available Equipment */}
-        <section className="customer-section">
-          <div className="customer-section-heading">
-            <div>
-              <h2>Available Equipment</h2>
-              <p>Choose an item you want to rent.</p>
+        {currentPage === "dashboard" && (
+          <section className="customer-section">
+            <div className="customer-section-heading">
+              <div>
+                <h2>Available Equipment</h2>
+                <p>Choose an item you want to rent.</p>
+              </div>
+              <Package />
             </div>
-            <Package />
-          </div>
 
-          {loading ? (
-            <p>Loading equipment...</p>
-          ) : equipment.length === 0 ? (
-            <p>No available equipment at the moment.</p>
-          ) : (
-            <div className="customer-equipment-grid">
-              {equipment.map(item => (
-                <article
-                  className="customer-equipment-card"
-                  key={item._id}
-                >
-                  <div className="customer-equipment-icon">
-                    <Camera size={30} />
-                  </div>
+            {loading ? (
+              <p>Loading equipment...</p>
+            ) : equipment.length === 0 ? (
+              <p>No available equipment at the moment.</p>
+            ) : (
+              <div className="customer-equipment-grid">
+                {equipment.map((item) => (
+                  <article
+                    className="customer-equipment-card"
+                    key={item._id}
+                  >
+                    <div className="customer-equipment-icon">
+                      <Camera size={30} />
+                    </div>
 
-                  <span>{item.category}</span>
-                  <h3>{item.equipmentName}</h3>
-
-                  <strong>
-                    ₱{Number(item.pricePerDay).toLocaleString()} / day
-                  </strong>
-
-                  <button onClick={() => setSelected(item)}>
-                    Rent this item
-                  </button>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* My Reservations */}
-        <section className="customer-section">
-          <div className="customer-section-heading">
-            <div>
-              <h2>My Reservations</h2>
-              <p>Track the status of your rental requests.</p>
-            </div>
-            <CalendarDays />
-          </div>
-
-          {loadingReservations ? (
-            <p>Loading reservations...</p>
-          ) : reservations.length === 0 ? (
-            <p>You haven't submitted any reservations yet.</p>
-          ) : (
-            <div className="customer-reservations">
-              {reservations.map(item => (
-                <article
-                  className="customer-reservation-card"
-                  key={item._id}
-                >
-                  <div>
-                    <h3>
-                      {item.equipmentId?.equipmentName || "Equipment"}
-                    </h3>
-
-                    <p>
-                      Start: {new Date(item.startDate).toLocaleDateString()}
-                    </p>
-
-                    <p>
-                      End: {new Date(item.endDate).toLocaleDateString()}
-                    </p>
+                    <span>{item.category}</span>
+                    <h3>{item.equipmentName}</h3>
 
                     <strong>
-                      Total: ₱{Number(item.totalPrice).toLocaleString()}
+                      ₱{Number(item.pricePerDay).toLocaleString()} / day
                     </strong>
-                  </div>
 
-                  <div className="customer-reservation-actions">
-                    <span
-                      className={`reservation-status ${item.status?.toLowerCase()}`}
-                    >
-                      {item.status}
-                    </span>
+                    <button onClick={() => setSelected(item)}>
+                      Rent this item
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
-                    {item.status === "Pending" && (
-                      <button
-                        className="customer-cancel"
-                        onClick={() => handleCancelReservation(item._id)}
-                      >
-                        Cancel Reservation
-                      </button>
-                    )}
-                  </div>
-                </article>
-              ))}
+        {/* Add Equipment */}
+        {currentPage === "addEquipment" && (
+          <section className="customer-section">
+            <div className="customer-section-heading">
+              <div>
+                <h2>Add Equipment</h2>
+                <p>List your equipment for other customers to rent.</p>
+              </div>
+              <Package />
             </div>
-          )}
-        </section>
 
-        {/* Rental History */}
-        <section className="customer-section">
-          <div className="customer-section-heading">
-            <div>
-              <h2>My Rental History</h2>
-              <p>View your previously completed rentals.</p>
-            </div>
-            <ClipboardList />
-          </div>
-
-          {loadingRentalHistory ? (
-            <p>Loading rental history...</p>
-          ) : rentalHistory.length === 0 ? (
-            <p>You don't have any completed rentals yet.</p>
-          ) : (
-            <div className="customer-reservations">
-              {rentalHistory.map(rental => (
-                <article
-                  className="customer-reservation-card"
-                  key={rental._id}
-                >
-                  <div>
-                    <h3>
-                      {rental.equipmentId?.equipmentName || "Equipment"}
-                    </h3>
-
-                    <p>
-                      Checkout: {rental.checkOutDate
-                        ? new Date(rental.checkOutDate).toLocaleDateString()
-                        : "Not recorded"}
-                    </p>
-
-                    <p>
-                      Due date: {rental.dueDate
-                        ? new Date(rental.dueDate).toLocaleDateString()
-                        : "Not recorded"}
-                    </p>
-
-                    <p>
-                      Return date: {rental.actualReturnDate
-                        ? new Date(rental.actualReturnDate).toLocaleDateString()
-                        : "Not recorded"}
-                    </p>
-
-                    <strong>
-                      Total: ₱{Number(rental.totalAmount || 0).toLocaleString()}
-                    </strong>
-                  </div>
-
-                  <div className="customer-reservation-actions">
-                    <span className="reservation-status approved">
-                      Returned
-                    </span>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Customer Damage Report */}
-        <section className="customer-section">
-          <div className="customer-section-heading">
-            <div>
-              <h2>Report Damaged Equipment</h2>
-              <p>Let us know if an item you rented has been damaged.</p>
-            </div>
-            <AlertTriangle />
-          </div>
-
-          {loadingRentalHistory ? (
-            <p>Loading your active rentals...</p>
-          ) : activeRentals.length === 0 ? (
-            <p>You don't have any active rentals to report.</p>
-          ) : (
-            <form
-              onSubmit={submitDamageReport}
-              className="customer-booking"
-            >
+            <form className="customer-booking" onSubmit={submitEquipment}>
               <label>
-                Equipment
-                <select
-                  value={selectedRental}
-                  onChange={e => setSelectedRental(e.target.value)}
-                  required
-                >
-                  <option value="">Select your active rental</option>
-
-                  {activeRentals.map(rental => (
-                    <option key={rental._id} value={rental._id}>
-                      {rental.equipmentId?.equipmentName || "Equipment"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label>
-                Damage description
-                <textarea
-                  rows="4"
-                  value={damageDescription}
-                  onChange={e => setDamageDescription(e.target.value)}
-                  placeholder="Describe the damage..."
+                Equipment name
+                <input
+                  value={newEquipment.equipmentName}
+                  onChange={(e) =>
+                    setNewEquipment({
+                      ...newEquipment,
+                      equipmentName: e.target.value
+                    })
+                  }
                   required
                 />
               </label>
 
-              <button type="submit" disabled={submittingDamage}>
-                {submittingDamage
-                  ? "Submitting..."
-                  : "Submit Damage Report"}
+              <label>
+                Category
+                <input
+                  value={newEquipment.category}
+                  onChange={(e) =>
+                    setNewEquipment({
+                      ...newEquipment,
+                      category: e.target.value
+                    })
+                  }
+                  required
+                />
+              </label>
+
+              <label>
+                Description
+                <textarea
+                  rows="3"
+                  value={newEquipment.description}
+                  onChange={(e) =>
+                    setNewEquipment({
+                      ...newEquipment,
+                      description: e.target.value
+                    })
+                  }
+                />
+              </label>
+
+              <label>
+                Rental price per day (₱)
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={newEquipment.pricePerDay}
+                  onChange={(e) =>
+                    setNewEquipment({
+                      ...newEquipment,
+                      pricePerDay: e.target.value
+                    })
+                  }
+                  required
+                />
+              </label>
+
+              <label>
+                Quantity
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={newEquipment.quantity}
+                  onChange={(e) =>
+                    setNewEquipment({
+                      ...newEquipment,
+                      quantity: e.target.value
+                    })
+                  }
+                  required
+                />
+              </label>
+
+              <label>
+                Condition
+                <select
+                  value={newEquipment.condition}
+                  onChange={(e) =>
+                    setNewEquipment({
+                      ...newEquipment,
+                      condition: e.target.value
+                    })
+                  }
+                >
+                  <option value="New">New</option>
+                  <option value="Good">Good</option>
+                  <option value="Fair">Fair</option>
+                  <option value="Damaged">Damaged</option>
+                </select>
+              </label>
+
+              {equipmentMessage && <p>{equipmentMessage}</p>}
+
+              <button type="submit" disabled={submittingEquipment}>
+                {submittingEquipment ? "Adding equipment..." : "Add Equipment"}
               </button>
             </form>
-          )}
-        </section>
+          </section>
+        )}
+
+        {/* My Listings */}
+        {currentPage === "myListings" && (
+          <section className="customer-section">
+            <div className="customer-section-heading">
+              <div>
+                <h2>My Listings</h2>
+                <p>Equipment you have listed for other customers to rent.</p>
+              </div>
+              <Package />
+            </div>
+
+            {loading ? (
+              <p>Loading your listings...</p>
+            ) : allEquipment.filter((item) => {
+                const ownerId = item.ownerId?._id || item.ownerId;
+                return String(ownerId) === String(customerId);
+              }).length === 0 ? (
+              <p>You haven't listed any equipment yet.</p>
+            ) : (
+              <div className="customer-equipment-grid">
+                {allEquipment
+                  .filter((item) => {
+                    const ownerId = item.ownerId?._id || item.ownerId;
+                    return String(ownerId) === String(customerId);
+                  })
+                  .map((item) => (
+                    <article
+                      className="customer-equipment-card"
+                      key={item._id}
+                    >
+                      <div className="customer-equipment-icon">
+                        <Camera size={30} />
+                      </div>
+
+                      <span>{item.category}</span>
+                      <h3>{item.equipmentName}</h3>
+
+                      <strong>
+                        ₱{Number(item.pricePerDay).toLocaleString()} / day
+                      </strong>
+
+                      <p>Quantity: {item.quantity}</p>
+                      <p>Status: {item.status}</p>
+
+                      <div className="customer-reservation-actions">
+                        <button onClick={() => handleEditListing(item)}>
+                          Edit
+                        </button>
+                        <button
+                          className="customer-cancel"
+                          onClick={() => handleDeleteListing(item._id)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* My Reservations */}
+        {currentPage === "reservations" && (
+          <section className="customer-section">
+            <div className="customer-section-heading">
+              <div>
+                <h2>My Reservations</h2>
+                <p>Track the status of your rental requests.</p>
+              </div>
+              <CalendarDays />
+            </div>
+
+            {loadingReservations ? (
+              <p>Loading reservations...</p>
+            ) : reservations.length === 0 ? (
+              <p>You haven't submitted any reservations yet.</p>
+            ) : (
+              <div className="customer-reservations">
+                {reservations.map((item) => (
+                  <article
+                    className="customer-reservation-card"
+                    key={item._id}
+                  >
+                    <div>
+                      <h3>
+                        {item.equipmentId?.equipmentName || "Equipment"}
+                      </h3>
+
+                      <p>
+                        Start: {new Date(item.startDate).toLocaleDateString()}
+                      </p>
+
+                      <p>
+                        End: {new Date(item.endDate).toLocaleDateString()}
+                      </p>
+
+                      <strong>
+                        Total: ₱{Number(item.totalPrice).toLocaleString()}
+                      </strong>
+                    </div>
+
+                    <div className="customer-reservation-actions">
+                      <span
+                        className={`reservation-status ${item.status?.toLowerCase()}`}
+                      >
+                        {item.status}
+                      </span>
+
+                      {item.status === "Pending" && (
+                        <button
+                          className="customer-cancel"
+                          onClick={() => handleCancelReservation(item._id)}
+                        >
+                          Cancel Reservation
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Rental History */}
+        {currentPage === "history" && (
+          <section className="customer-section">
+            <div className="customer-section-heading">
+              <div>
+                <h2>My Rental History</h2>
+                <p>View your previously completed rentals.</p>
+              </div>
+              <ClipboardList />
+            </div>
+
+            {loadingRentalHistory ? (
+              <p>Loading rental history...</p>
+            ) : rentalHistory.length === 0 ? (
+              <p>You don't have any completed rentals yet.</p>
+            ) : (
+              <div className="customer-reservations">
+                {rentalHistory.map((rental) => (
+                  <article
+                    className="customer-reservation-card"
+                    key={rental._id}
+                  >
+                    <div>
+                      <h3>
+                        {rental.equipmentId?.equipmentName || "Equipment"}
+                      </h3>
+
+                      <p>
+                        Checkout:{" "}
+                        {rental.checkOutDate
+                          ? new Date(rental.checkOutDate).toLocaleDateString()
+                          : "Not recorded"}
+                      </p>
+
+                      <p>
+                        Due date:{" "}
+                        {rental.dueDate
+                          ? new Date(rental.dueDate).toLocaleDateString()
+                          : "Not recorded"}
+                      </p>
+
+                      <p>
+                        Return date:{" "}
+                        {rental.actualReturnDate
+                          ? new Date(
+                              rental.actualReturnDate
+                            ).toLocaleDateString()
+                          : "Not recorded"}
+                      </p>
+
+                      <strong>
+                        Total: ₱
+                        {Number(rental.totalAmount || 0).toLocaleString()}
+                      </strong>
+                    </div>
+
+                    <div className="customer-reservation-actions">
+                      <span className="reservation-status approved">
+                        Returned
+                      </span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Report Damage */}
+        {currentPage === "reportDamage" && (
+          <section className="customer-section">
+            <div className="customer-section-heading">
+              <div>
+                <h2>Report Damaged Equipment</h2>
+                <p>Let us know if an item you rented has been damaged.</p>
+              </div>
+              <AlertTriangle />
+            </div>
+
+            {loadingRentalHistory ? (
+              <p>Loading your active rentals...</p>
+            ) : activeRentals.length === 0 ? (
+              <p>You don't have any active rentals to report.</p>
+            ) : (
+              <form
+                onSubmit={submitDamageReport}
+                className="customer-booking"
+              >
+                <label>
+                  Equipment
+                  <select
+                    value={selectedRental}
+                    onChange={(e) => setSelectedRental(e.target.value)}
+                    required
+                  >
+                    <option value="">Select your active rental</option>
+
+                    {activeRentals.map((rental) => (
+                      <option key={rental._id} value={rental._id}>
+                        {rental.equipmentId?.equipmentName || "Equipment"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label>
+                  Damage description
+                  <textarea
+                    rows="4"
+                    value={damageDescription}
+                    onChange={(e) => setDamageDescription(e.target.value)}
+                    placeholder="Describe the damage..."
+                    required
+                  />
+                </label>
+
+                <button type="submit" disabled={submittingDamage}>
+                  {submittingDamage
+                    ? "Submitting..."
+                    : "Submit Damage Report"}
+                </button>
+              </form>
+            )}
+          </section>
+        )}
 
         {/* My Damage Reports */}
-        <section className="customer-section">
-          <div className="customer-section-heading">
-            <div>
-              <h2>My Damage Reports</h2>
-              <p>Track the status of your submitted reports.</p>
+        {currentPage === "myReports" && (
+          <section className="customer-section">
+            <div className="customer-section-heading">
+              <div>
+                <h2>My Damage Reports</h2>
+                <p>Track the status of your submitted reports.</p>
+              </div>
+              <ClipboardList />
             </div>
-            <ClipboardList />
-          </div>
 
-          {loadingDamageReports ? (
-            <p>Loading damage reports...</p>
-          ) : damageReports.length === 0 ? (
-            <p>You haven't submitted any damage reports yet.</p>
-          ) : (
-            <div className="customer-reservations">
-              {damageReports.map(report => (
-                <article
-                  className="customer-reservation-card"
-                  key={report._id}
+            {loadingDamageReports ? (
+              <p>Loading damage reports...</p>
+            ) : damageReports.length === 0 ? (
+              <p>You haven't submitted any damage reports yet.</p>
+            ) : (
+              <div className="customer-reservations">
+                {damageReports.map((report) => (
+                  <article
+                    className="customer-reservation-card"
+                    key={report._id}
+                  >
+                    <div>
+                      <h3>
+                        {report.equipmentId?.equipmentName || "Equipment"}
+                      </h3>
+
+                      <p>{report.damageDescription}</p>
+
+                      <p>
+                        Submitted:{" "}
+                        {report.reportDate
+                          ? new Date(report.reportDate).toLocaleDateString()
+                          : "Not recorded"}
+                      </p>
+
+                      <p>Severity: {report.severity}</p>
+                    </div>
+
+                    <div className="customer-reservation-actions">
+                      <span
+                        className={`reservation-status ${report.status
+                          ?.toLowerCase()
+                          .replaceAll(" ", "-")}`}
+                      >
+                        {report.status}
+                      </span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Edit Listing Modal */}
+        {editingListing && (
+          <div
+            className="listing-modal-overlay"
+            onClick={() => setEditingListing(null)}
+          >
+            <form
+              className="listing-modal"
+              onSubmit={handleSaveListing}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2>Edit Listing</h2>
+
+              <label htmlFor="edit-equipment-name">Equipment name</label>
+              <input
+                id="edit-equipment-name"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                required
+              />
+
+              <label htmlFor="edit-equipment-price">Price per day (₱)</label>
+              <input
+                id="edit-equipment-price"
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={editPrice}
+                onChange={(e) => setEditPrice(e.target.value)}
+                required
+              />
+
+              <label htmlFor="edit-equipment-quantity">Total quantity</label>
+              <input
+                id="edit-equipment-quantity"
+                type="number"
+                min="1"
+                step="1"
+                value={editQuantity}
+                onChange={(e) => setEditQuantity(e.target.value)}
+                required
+              />
+
+              <div className="listing-modal-actions">
+                <button
+                  type="button"
+                  onClick={() => setEditingListing(null)}
+                  disabled={savingListing}
                 >
-                  <div>
-                    <h3>
-                      {report.equipmentId?.equipmentName || "Equipment"}
-                    </h3>
-
-                    <p>{report.damageDescription}</p>
-
-                    <p>
-                      Submitted:{" "}
-                      {report.reportDate
-                        ? new Date(report.reportDate).toLocaleDateString()
-                        : "Not recorded"}
-                    </p>
-
-                    <p>Severity: {report.severity}</p>
-                  </div>
-
-                  <div className="customer-reservation-actions">
-                    <span
-                      className={`reservation-status ${report.status?.toLowerCase().replaceAll(" ", "-")}`}
-                    >
-                      {report.status}
-                    </span>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
+                  Cancel
+                </button>
+                <button type="submit" disabled={savingListing}>
+                  {savingListing ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         {/* Booking Modal */}
         {selected && (
@@ -660,12 +1111,13 @@ export default function CustomerPortal({ user, onLogout }) {
           >
             <section
               className="customer-booking"
-              onClick={e => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
             >
               <h2>Rent {selected.equipmentName}</h2>
 
               <p>
-                Daily price: ₱{Number(selected.pricePerDay).toLocaleString()}
+                Daily price: ₱
+                {Number(selected.pricePerDay).toLocaleString()}
               </p>
 
               <form onSubmit={submitReservation}>
@@ -675,7 +1127,7 @@ export default function CustomerPortal({ user, onLogout }) {
                     type="date"
                     min={new Date().toISOString().slice(0, 10)}
                     value={startDate}
-                    onChange={e => setStartDate(e.target.value)}
+                    onChange={(e) => setStartDate(e.target.value)}
                     required
                   />
                 </label>
@@ -686,7 +1138,7 @@ export default function CustomerPortal({ user, onLogout }) {
                     type="date"
                     min={startDate || new Date().toISOString().slice(0, 10)}
                     value={endDate}
-                    onChange={e => setEndDate(e.target.value)}
+                    onChange={(e) => setEndDate(e.target.value)}
                     required
                   />
                 </label>

@@ -17,7 +17,7 @@ export const getUsers = async (req, res) => {
 
 export const registerUser = async (req, res) => {
   try {
-    const { firstName, lastName, email, password, phone, role } = req.body;
+    const { firstName, lastName, email, password, phone } = req.body;
 
     const existingUser = await User.findOne({ email });
 
@@ -35,7 +35,7 @@ export const registerUser = async (req, res) => {
       email,
       password: hashedPassword,
       phone,
-      role
+      role: "Customer"
     });
 
     res.status(201).json({
