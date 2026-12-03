@@ -2,7 +2,7 @@ import { useState } from "react";
 import CustomerPortal from "./CustomerPortal";
 import AdminPortal from "./AdminPortal";
 import LoginPage from "./Login";
-import "./App.css";
+
 
 const API_URL = "http://localhost:5000/api";
 

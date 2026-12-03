@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Camera } from "lucide-react";
-import "./App.css";
+import "./styles/login.css";
 
 const API_URL = "http://localhost:5000/api";
 

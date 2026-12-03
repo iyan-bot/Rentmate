@@ -1,4 +1,3 @@
-
 import Reservation from "../models/Reservation.js";
 import Rental from "../models/Rental.js";
 import Equipment from "../models/Equipment.js";
@@ -10,6 +9,7 @@ const hasAvailableStock = async (equipment, startDate, endDate) => {
     startDate: { $lt: endDate },
     endDate: { $gt: startDate }
   });
+
   const overlappingRentals = await Rental.find({
     equipmentId: equipment._id,
     status: { $in: ["Active", "Overdue"] },
@@ -53,7 +53,7 @@ const hasAvailableStock = async (equipment, startDate, endDate) => {
 export const getReservations = async (req, res) => {
   try {
     const reservations = await Reservation.find()
-      .populate("customerId", "firstName lastName email")
+      .populate("customerId", "firstName lastName email phone")
       .populate("equipmentId", "equipmentName pricePerDay")
       .sort({ createdAt: -1 });
 
@@ -105,6 +105,7 @@ export const createReservation = async (req, res) => {
     // Find equipment without checking its current stock.
     // It may become available on the requested dates.
     const equipment = await Equipment.findById(equipmentId);
+
     if (!equipment) {
       return res.status(404).json({
         message: "Equipment not found."
@@ -114,12 +115,6 @@ export const createReservation = async (req, res) => {
     if (String(equipment.ownerId) === String(req.user.id)) {
       return res.status(403).json({
         message: "You cannot rent your own equipment."
-      });
-    }
-
-    if (!equipment) {
-      return res.status(404).json({
-        message: "Equipment not found."
       });
     }
 
@@ -153,7 +148,6 @@ export const createReservation = async (req, res) => {
       message: "Reservation created successfully.",
       reservation
     });
-
   } catch (error) {
     res.status(400).json({ message: error.message });
   }
@@ -233,7 +227,6 @@ export const updateReservation = async (req, res) => {
         : "Reservation rejected successfully.",
       reservation
     });
-
   } catch (error) {
     res.status(400).json({ message: error.message });
   }

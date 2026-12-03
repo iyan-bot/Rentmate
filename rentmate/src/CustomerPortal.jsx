@@ -7,7 +7,7 @@ import {
   ClipboardList,
   AlertTriangle
 } from "lucide-react";
-import "./CustomerPortal.css";
+import "./styles/CustomerPortal.css";
 
 const API_URL = "http://localhost:5000/api";
 
@@ -309,54 +309,67 @@ export default function CustomerPortal({ user, onLogout }) {
 
   // Submit reservation
   async function submitReservation(e) {
-    e.preventDefault();
+  e.preventDefault();
 
-    const start = new Date(`${startDate}T00:00:00`);
-    const end = new Date(`${endDate}T00:00:00`);
-    const totalDays = Math.ceil((end - start) / 86400000);
+  const token = localStorage.getItem("rentmateToken");
 
-    if (!selected || totalDays < 1) {
-      alert("Please select valid rental dates.");
-      return;
-    }
-
-    const totalPrice = totalDays * Number(selected.pricePerDay);
-
-    try {
-      const response = await fetch(`${API_URL}/reservations`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          customerId,
-          equipmentId: selected._id,
-          reservationDate: new Date().toISOString(),
-          startDate: start.toISOString(),
-          endDate: end.toISOString(),
-          totalDays,
-          totalPrice,
-          status: "Pending"
-        })
-      });
-
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        throw new Error(data.message || "Reservation failed.");
-      }
-
-      alert("Reservation submitted successfully!");
-
-      setSelected(null);
-      setStartDate("");
-      setEndDate("");
-
-      await loadReservations();
-    } catch (error) {
-      alert(error.message);
-    }
+  if (!token) {
+    alert("Please log in again. Your session token was not found.");
+    return;
   }
+
+  const start = new Date(`${startDate}T00:00:00`);
+  const end = new Date(`${endDate}T00:00:00`);
+  const totalDays = Math.ceil((end - start) / 86400000);
+
+  if (!selected || totalDays < 1) {
+    alert("Please select valid rental dates.");
+    return;
+  }
+
+  if (!customerId) {
+    alert("Customer account information is missing. Please log in again.");
+    return;
+  }
+
+  const totalPrice = totalDays * Number(selected.pricePerDay);
+
+  try {
+    const response = await fetch(`${API_URL}/reservations`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        customerId,
+        equipmentId: selected._id,
+        reservationDate: new Date().toISOString(),
+        startDate: start.toISOString(),
+        endDate: end.toISOString(),
+        totalDays,
+        totalPrice,
+        status: "Pending"
+      })
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(data.message || "Reservation failed.");
+    }
+
+    alert("Reservation submitted successfully!");
+
+    setSelected(null);
+    setStartDate("");
+    setEndDate("");
+
+    await loadReservations();
+  } catch (error) {
+    alert(error.message);
+  }
+}
 
   // Submit customer damage report
   async function submitDamageReport(e) {
