@@ -1,17 +1,19 @@
-
 import Rental from "../models/Rental.js";
 import Equipment from "../models/Equipment.js";
 import Reservation from "../models/Reservation.js";
-
 
 // Get all rentals
 export const getRentals = async (req, res) => {
   try {
     const rentals = await Rental.find()
-      .populate("customerId", "firstName lastName")
-      .populate("equipmentId", "equipmentName")
-      .populate("reservationId")
-      .sort({ createdAt: -1 });
+      .populate({
+        path: "equipmentId",
+        populate: {
+          path: "ownerId",
+          select: "firstName lastName"
+        }
+      })
+      .populate("customerId", "firstName lastName");
 
     res.status(200).json(rentals);
   } catch (error) {
@@ -35,17 +37,15 @@ export const getCustomerRentals = async (req, res) => {
   }
 };
 
-
-
-// Create manual rental or checkout an approved reservation
-export const createRental = async (req, res) => { 
+// Create manual rental or check out an approved reservation
+export const createRental = async (req, res) => {
   let equipmentId = null;
   let stockDeducted = false;
 
   try {
     let rentalData;
 
-    // Checkout from an approved reservation
+    // Check out from an approved reservation
     if (req.body.reservationId) {
       const reservation = await Reservation.findOne({
         _id: req.body.reservationId,
@@ -58,7 +58,7 @@ export const createRental = async (req, res) => {
         });
       }
 
-      // Prevent duplicate checkout
+      // Prevent duplicate checkouts
       const existingRental = await Rental.findOne({
         reservationId: reservation._id
       });
@@ -95,7 +95,6 @@ export const createRental = async (req, res) => {
         lateFee: 0,
         status: "Active"
       };
-
     } else {
       // Manual rental created by Admin
       equipmentId = req.body.equipmentId;
@@ -105,20 +104,24 @@ export const createRental = async (req, res) => {
         status: "Active"
       };
     }
-if (!req.body.reservationId) {
-  const conflictingReservation = await Reservation.findOne({
-    equipmentId: rentalData.equipmentId,
-    status: "Approved",
-    startDate: { $lt: new Date(rentalData.dueDate) },
-    endDate: { $gt: new Date(rentalData.checkOutDate) }
-  });
 
-  if (conflictingReservation) {
-    return res.status(400).json({
-      message: "This equipment is already reserved for the selected dates."
-    });
-  }
-}
+    // Prevent manual rentals from overlapping approved reservations
+    if (!req.body.reservationId) {
+      const conflictingReservation = await Reservation.findOne({
+        equipmentId: rentalData.equipmentId,
+        status: "Approved",
+        startDate: { $lt: new Date(rentalData.dueDate) },
+        endDate: { $gt: new Date(rentalData.checkOutDate) }
+      });
+
+      if (conflictingReservation) {
+        return res.status(400).json({
+          message: "This equipment is already reserved for the selected dates."
+        });
+      }
+    }
+
+    // Deduct available equipment stock
     const equipment = await Equipment.findOneAndUpdate(
       {
         _id: equipmentId,
@@ -142,21 +145,28 @@ if (!req.body.reservationId) {
     rentalData.pricePerDay = equipment.pricePerDay;
 
     if (equipment.availableQuantity === 0) {
-      await Equipment.findByIdAndUpdate(
-        equipmentId,
-        { status: "Unavailable" }
+      await Equipment.findByIdAndUpdate(equipmentId, {
+        status: "Unavailable"
+      });
+    }
+
+    // Create the rental
+    const rental = await Rental.create(rentalData);
+
+    // Mark the reservation as checked out
+    if (req.body.reservationId) {
+      await Reservation.findByIdAndUpdate(
+        req.body.reservationId,
+        { status: "Checked In" }
       );
     }
 
-    const rental = await Rental.create(rentalData);
-
-    res.status(201).json({
+    return res.status(201).json({
       message: "Rental created successfully.",
       rental
     });
-
   } catch (error) {
-    // Restore stock if rental creation fails
+    // Restore stock if the operation fails
     if (stockDeducted && equipmentId) {
       const equipment = await Equipment.findByIdAndUpdate(
         equipmentId,
@@ -165,19 +175,54 @@ if (!req.body.reservationId) {
       );
 
       if (equipment) {
-        await Equipment.findByIdAndUpdate(
-          equipmentId,
-          { status: "Available" }
-        );
+        await Equipment.findByIdAndUpdate(equipmentId, {
+          status: "Available"
+        });
       }
     }
 
-    res.status(400).json({
+    return res.status(400).json({
       message: error.message
     });
   }
 };
 
+// Renter requests to return equipment early
+export const requestEarlyReturn = async (req, res) => {
+  try {
+    const rental = await Rental.findById(req.params.id);
+
+    if (!rental) {
+      return res.status(404).json({
+        message: "Rental not found."
+      });
+    }
+
+    if (!["Active", "Overdue"].includes(rental.status)) {
+      return res.status(400).json({
+        message: "Only active rentals can request an early return."
+      });
+    }
+
+    if (rental.returnRequested) {
+      return res.status(400).json({
+        message: "A return request has already been submitted."
+      });
+    }
+
+    rental.returnRequested = true;
+    await rental.save();
+
+    return res.status(200).json({
+      message: "Early return request submitted.",
+      rental
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message
+    });
+  }
+};
 
 // Update rental or mark as returned
 export const updateRental = async (req, res) => {
@@ -233,10 +278,9 @@ export const updateRental = async (req, res) => {
       );
 
       if (equipment) {
-        await Equipment.findByIdAndUpdate(
-          equipment._id,
-          { status: "Available" }
-        );
+        await Equipment.findByIdAndUpdate(equipment._id, {
+          status: "Available"
+        });
       }
 
       return res.status(200).json({
@@ -251,15 +295,13 @@ export const updateRental = async (req, res) => {
       { new: true, runValidators: true }
     );
 
-    res.status(200).json(rental);
-
+    return res.status(200).json(rental);
   } catch (error) {
-    res.status(400).json({
+    return res.status(400).json({
       message: error.message
     });
   }
 };
-
 
 // Delete rental
 export const deleteRental = async (req, res) => {
@@ -283,19 +325,17 @@ export const deleteRental = async (req, res) => {
       );
 
       if (equipment) {
-        await Equipment.findByIdAndUpdate(
-          equipment._id,
-          { status: "Available" }
-        );
+        await Equipment.findByIdAndUpdate(equipment._id, {
+          status: "Available"
+        });
       }
     }
 
-    res.status(200).json({
+    return res.status(200).json({
       message: "Rental deleted successfully."
     });
-
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
       message: error.message
     });
   }

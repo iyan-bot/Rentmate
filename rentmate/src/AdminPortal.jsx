@@ -171,7 +171,6 @@ function AdminPortal({ currentUser, onLogout }) {
   const [rentalHistory, setRentalHistory] = useState([]);
   const [reservations, setReservations] = useState([]); 
   const [loadingReservations, setLoadingReservations] = useState(true);
-  const [selectedReservation, setSelectedReservation] = useState(null);
   const [loadingRentals, setLoadingRentals] = useState(true);
   const [customers, setCustomers] = useState([]);
   const [showRentalForm, setShowRentalForm] = useState(false);
@@ -712,191 +711,84 @@ async function handleDeleteDamageReport(id) {
           )}
 
           {activePage === "Reservations" && (
-  <section>
-    <PageTitle
-      title="Reservation Management"
-      subtitle="Review and manage customer rental requests."
-    />
+            <section>
+              <PageTitle
+                title="Reservation Management"
+                subtitle="Review and manage customer rental requests."
+              />
 
-    <div className="content-card">
-      <div className="card-heading">
-        <h3>Customer Reservations</h3>
-        <span>{reservations.length} requests</span>
-      </div>
+              <div className="content-card">
+                <div className="card-heading">
+                  <h3>Customer Reservations</h3>
+                  <span>{reservations.length} requests</span>
+                </div>
 
-      {loadingReservations ? (
-        <div className="empty-message">Loading reservations...</div>
-      ) : reservations.length === 0 ? (
-        <div className="empty-message">No reservation requests yet.</div>
-      ) : (
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>CUSTOMER</th>
-                <th>EQUIPMENT</th>
-                <th>START DATE</th>
-                <th>END DATE</th>
-                <th>TOTAL PRICE</th>
-                <th>STATUS</th>
-                <th>ACTION</th>
-              </tr>
-            </thead>
+                {loadingReservations ? (
+                  <div className="empty-message">Loading reservations...</div>
+                ) : reservations.length === 0 ? (
+                  <div className="empty-message">No reservation requests yet.</div>
+                ) : (
+                  <div className="table-scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>CUSTOMER</th>
+                          <th>EQUIPMENT</th>
+                          <th>START DATE</th>
+                          <th>END DATE</th>
+                          <th>TOTAL PRICE</th>
+                          <th>STATUS</th>
+                          <th>OWNER</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {reservations.map(item => (
+                          <tr key={item._id}>
+                            <td>
+                              <strong>
+                                {item.customerId
+                                  ? `${item.customerId.firstName || ""} ${item.customerId.lastName || ""}`.trim()
+                                  : "Unknown customer"}
+                              </strong>
+                            </td>
+                            <td>{item.equipmentId?.equipmentName || "Unknown equipment"}</td>
+                            <td>{new Date(item.startDate).toLocaleDateString()}</td>
+                            <td>{new Date(item.endDate).toLocaleDateString()}</td>
+                            <td>₱{Number(item.totalPrice).toLocaleString()}</td>
+                            <td>
+                              <span className={`status ${
+                                item.status === "Approved"
+                                  ? "available"
+                                  : item.status === "Pending"
+                                    ? "pending-status"
+                                    : "unavailable"
+                              }`}>
+                                {item.status}
+                              </span>
+                            </td>
+                            <td>
+                              <strong>
+                                {item.equipmentId?.ownerId
+                                  ? `${item.equipmentId.ownerId.firstName || ""} ${item.equipmentId.ownerId.lastName || ""}`.trim() || "Unknown owner"
+                                  : "Unknown owner"}
+                              </strong>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
 
-            <tbody>
-              {reservations.map(item => (
-                <tr key={item._id}>
-                  <td>
-                    <strong>
-                      {item.customerId
-                        ? `${item.customerId.firstName || ""} ${item.customerId.lastName || ""}`.trim()
-                        : "Unknown customer"}
-                    </strong>
-                  </td>
-                  <td>{item.equipmentId?.equipmentName || "Unknown equipment"}</td>
-                  <td>{new Date(item.startDate).toLocaleDateString()}</td>
-                  <td>{new Date(item.endDate).toLocaleDateString()}</td>
-                  <td>₱{Number(item.totalPrice).toLocaleString()}</td>
-                  <td>
-                    <span
-                      className={`status ${
-                        item.status === "Approved"
-                          ? "available"
-                          : item.status === "Pending"
-                            ? "pending-status"
-                            : "unavailable"
-                      }`}
-                    >
-                      {item.status}
-                    </span>
-                  </td>
-                  <td>
-                    {item.status === "Pending" ? (
-                      <div className="reservation-admin-actions">
-                        <button
-                          type="button"
-                          className="return-button"
-                          onClick={() => setSelectedReservation(item)}
-                        >
-                          View Renter
-                        </button>
-
-                        <button
-                          type="button"
-                          className="return-button"
-                          onClick={() =>
-                            handleReservationDecision(item._id, "Approved")
-                          }
-                        >
-                          Approve
-                        </button>
-
-                        <button
-                          type="button"
-                          className="delete-button"
-                          onClick={() =>
-                            handleReservationDecision(item._id, "Rejected")
-                          }
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    ) : (
-                      <span>No action</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-
-    {selectedReservation && (
-      <div className="content-card" style={{ marginTop: 20 }}>
-        <div className="card-heading">
-          <h3>Renter Profile</h3>
-          <button
-            type="button"
-            className="delete-button"
-            onClick={() => setSelectedReservation(null)}
-          >
-            Close
-          </button>
-        </div>
-
-        <p>
-          <strong>Name:</strong>{" "}
-          {`${selectedReservation.customerId?.firstName || ""} ${selectedReservation.customerId?.lastName || ""}`.trim() || "Unknown renter"}
-        </p>
-        <p>
-          <strong>Email:</strong>{" "}
-          {selectedReservation.customerId?.email || "Not provided"}
-        </p>
-        <p>
-          <strong>Phone:</strong>{" "}
-          {selectedReservation.customerId?.phone || "Not provided"}
-        </p>
-        <p>
-          <strong>Equipment:</strong>{" "}
-          {selectedReservation.equipmentId?.equipmentName || "Unknown equipment"}
-        </p>
-        <p>
-          <strong>Start date:</strong>{" "}
-          {selectedReservation.startDate
-            ? new Date(selectedReservation.startDate).toLocaleDateString()
-            : "Not provided"}
-        </p>
-        <p>
-          <strong>End date:</strong>{" "}
-          {selectedReservation.endDate
-            ? new Date(selectedReservation.endDate).toLocaleDateString()
-            : "Not provided"}
-        </p>
-        <p>
-          <strong>Total price:</strong>{" "}
-          ₱{Number(selectedReservation.totalPrice || 0).toLocaleString()}
-        </p>
-      </div>
-    )}
-  </section>
-)}
           {activePage === "Rental Log" && (
             <section>
               <PageTitle
                 title="Rental Log"
-                subtitle="Monitor customer check-outs and returns."
-                action={<button className="add-button" onClick={() => setShowRentalForm(true)}><Plus size={17} /> Create rental</button>}
+                subtitle="View customer check-outs and returns. Customers manage their own rental requests."
               />
-              {showRentalForm && (
-                <form className="equipment-form" onSubmit={handleCreateRental}>
-                  <div className="form-heading">
-                    <h3>Create new rental</h3>
-                    <button type="button" onClick={() => setShowRentalForm(false)}><X /></button>
-                  </div>
-                  <label>Customer
-                    <select required value={rentalForm.customerId} onChange={e => setRentalForm({ ...rentalForm, customerId: e.target.value })}>
-                      <option value="">Select customer</option>
-                      {customers.map(customer => <option key={customer._id} value={customer._id}>{customer.firstName} {customer.lastName} ({customer.email})</option>)}
-                    </select>
-                  </label>
-                  <label>Equipment
-                    <select required value={rentalForm.equipmentId} onChange={e => setRentalForm({ ...rentalForm, equipmentId: e.target.value })}>
-                      <option value="">Select equipment</option>
-                      {equipment.filter(item => item.status === "Available" && Number(item.availableQuantity ?? item.quantity ?? 1) > 0).map(item => <option key={item._id} value={item._id}>{item.equipmentName} · ₱{Number(item.pricePerDay).toLocaleString()} / day</option>)}
-                    </select>
-                  </label>
-                  <label>Checkout date
-                    <input required type="date" value={rentalForm.checkOutDate} onChange={e => setRentalForm({ ...rentalForm, checkOutDate: e.target.value })} />
-                  </label>
-                  <label>Due date
-                    <input required type="date" min={rentalForm.checkOutDate} value={rentalForm.dueDate} onChange={e => setRentalForm({ ...rentalForm, dueDate: e.target.value })} />
-                  </label>
-                  <button className="add-button" type="submit">Save rental</button>
-                  {customers.length === 0 && <p className="empty-message">No customers found. Add a user with the Customer role first.</p>}
-                </form>
-              )}
               <div className="content-card">
                 <div className="card-heading"><h3>Current rentals</h3><span>{rentals.length} records</span></div>
                 {loadingRentals ? <div className="empty-message">Loading rentals...</div> : (

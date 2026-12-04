@@ -17,8 +17,14 @@ export default function CustomerPortal({ user, onLogout }) {
   const [equipment, setEquipment] = useState([]);
   const [allEquipment, setAllEquipment] = useState([]);
   const [reservations, setReservations] = useState([]);
+  const [ownerReservations, setOwnerReservations] = useState([]);
+  const [loadingOwnerReservations, setLoadingOwnerReservations] = useState(true);
+  const [processingReservationId, setProcessingReservationId] = useState("");
+  const [selectedCheckoutReservation, setSelectedCheckoutReservation] = useState("");
+  const [checkoutError, setCheckoutError] = useState("");
   const [rentalHistory, setRentalHistory] = useState([]);
   const [activeRentals, setActiveRentals] = useState([]);
+  const [ownerRentals, setOwnerRentals] = useState([]);
   const [currentPage, setCurrentPage] = useState("dashboard");
   const [damageReports, setDamageReports] = useState([]);
   const [loadingDamageReports, setLoadingDamageReports] = useState(true);
@@ -191,8 +197,14 @@ export default function CustomerPortal({ user, onLogout }) {
   // Load customer reservations
   async function loadReservations() {
     try {
+      const token = localStorage.getItem("rentmateToken");
       const response = await fetch(
-        `${API_URL}/reservations/customer/${customerId}`
+        `${API_URL}/reservations/customer/${customerId}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`
+          }
+        }
       );
 
       if (!response.ok) {
@@ -207,15 +219,181 @@ export default function CustomerPortal({ user, onLogout }) {
       setLoadingReservations(false);
     }
   }
+  async function loadOwnerReservations() {
+  try {
+    const token = localStorage.getItem("rentmateToken");
+
+    const response = await fetch(`${API_URL}/reservations/owner`, {
+      headers: {
+        Authorization: `Bearer ${token}`
+      }
+    });
+
+    if (!response.ok) {
+      throw new Error("Unable to load incoming requests.");
+    }
+
+    setOwnerReservations(await response.json());
+  } catch (error) {
+    console.error("Owner reservation loading error:", error);
+  } finally {
+    setLoadingOwnerReservations(false);
+  }
+}
+
+async function loadOwnerRentals() {
+  try {
+    const token = localStorage.getItem("rentmateToken");
+    const response = await fetch(`${API_URL}/rentals`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) throw new Error("Unable to load owner rentals.");
+    const data = await response.json();
+    setOwnerRentals(data.filter((rental) => {
+      const ownerId = rental.equipmentId?.ownerId?._id || rental.equipmentId?.ownerId;
+      return String(ownerId) === String(customerId);
+    }));
+  } catch (error) {
+    console.error("Owner rentals loading error:", error);
+  }
+}
+
+async function reloadCustomerRentals() {
+  const response = await fetch(`${API_URL}/rentals/customer/${customerId}`);
+  if (!response.ok) return;
+  const data = await response.json();
+  setRentalHistory(data.filter((rental) => rental.status === "Returned"));
+  setActiveRentals(data.filter((rental) => ["Active", "Overdue"].includes(rental.status)));
+}
+
+async function handleRequestEarlyReturn(rentalId) {
+  if (!window.confirm("Request to return this equipment early?")) return;
+  const token = localStorage.getItem("rentmateToken");
+  try {
+    setProcessingReservationId(rentalId);
+    const response = await fetch(`${API_URL}/rentals/${rentalId}/request-return`, {
+      method: "PUT", headers: { Authorization: `Bearer ${token}` }
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.message || "Unable to request early return.");
+    window.alert(data.message || "Early return requested.");
+    await reloadCustomerRentals();
+  } catch (error) {
+    window.alert(error.message);
+  } finally {
+    setProcessingReservationId("");
+  }
+}
+
+async function handleOwnerConfirmReturn(rentalId) {
+  if (!window.confirm("Confirm that the equipment has been returned?")) return;
+  const token = localStorage.getItem("rentmateToken");
+  try {
+    setProcessingReservationId(rentalId);
+    const response = await fetch(`${API_URL}/rentals/${rentalId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ status: "Returned" })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.message || "Unable to confirm return.");
+    window.alert(data.message || "Return confirmed.");
+    await loadOwnerRentals();
+    await loadEquipment();
+  } catch (error) {
+    window.alert(error.message);
+  } finally {
+    setProcessingReservationId("");
+  }
+}
+
+async function handleOwnerReservationDecision(reservationId, status) {
+  const action = status === "Approved" ? "approve" : "reject";
+
+  if (!window.confirm(`Are you sure you want to ${action} this request?`)) {
+    return;
+  }
+
+  const token = localStorage.getItem("rentmateToken");
+
+  if (!token) {
+    window.alert("Please log in again. Your session token was not found.");
+    return;
+  }
+
+  try {
+    setProcessingReservationId(reservationId);
+
+    const response = await fetch(`${API_URL}/reservations/${reservationId}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ status })
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(data.message || `Unable to ${action} request.`);
+    }
+
+    window.alert(data.message || `Request ${status.toLowerCase()}.`);
+    await loadOwnerReservations();
+  } catch (error) {
+    window.alert(error.message);
+  } finally {
+    setProcessingReservationId("");
+  }
+}
+  async function handleOwnerCheckout(reservationId) {
+  const token = localStorage.getItem("rentmateToken");
+
+  if (!token) {
+    window.alert("Please log in again. Your session token was not found.");
+    return;
+  }
+
+  try {
+    setProcessingReservationId(reservationId);
+    setSelectedCheckoutReservation("");
+
+    const response = await fetch(`${API_URL}/rentals`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ reservationId })
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(data.message || "Unable to check out this reservation.");
+    }
+
+    window.alert("Equipment checked out. The rental is now active.");
+    await loadOwnerReservations();
+    await loadOwnerRentals();
+  } catch (error) {
+  setCheckoutError(error.message || "Unable to check out this reservation.");
+  } finally {
+    setProcessingReservationId("");
+  }
+}
 
   // Initial loading and automatic refresh
   useEffect(() => {
     loadEquipment();
     loadReservations();
+    loadOwnerReservations();
+    loadOwnerRentals();
 
     const handleFocus = () => {
       loadEquipment();
       loadReservations();
+      loadOwnerReservations();
+    loadOwnerRentals();
     };
 
     window.addEventListener("focus", handleFocus);
@@ -223,6 +401,8 @@ export default function CustomerPortal({ user, onLogout }) {
     const refreshInterval = setInterval(() => {
       loadEquipment();
       loadReservations();
+      loadOwnerReservations();
+    loadOwnerRentals();
     }, 30000);
 
     return () => {
@@ -288,9 +468,9 @@ export default function CustomerPortal({ user, onLogout }) {
         {
           method: "PUT",
           headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({ customerId })
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${localStorage.getItem("rentmateToken")}`
+          }
         }
       );
 
@@ -571,6 +751,13 @@ export default function CustomerPortal({ user, onLogout }) {
         </button>
 
         <button
+          className={currentPage === "incomingRequests" ? "active" : ""}
+          onClick={() => setCurrentPage("incomingRequests")}
+        >
+          Incoming Requests
+        </button>
+
+        <button
           className={currentPage === "history" ? "active" : ""}
           onClick={() => setCurrentPage("history")}
         >
@@ -744,7 +931,11 @@ export default function CustomerPortal({ user, onLogout }) {
 
               {equipmentMessage && <p>{equipmentMessage}</p>}
 
-              <button type="submit" disabled={submittingEquipment}>
+              <button
+                type="submit"
+                className="rentmate-action-btn"
+                disabled={submittingEquipment}
+              >
                 {submittingEquipment ? "Adding equipment..." : "Add Equipment"}
               </button>
             </form>
@@ -808,6 +999,136 @@ export default function CustomerPortal({ user, onLogout }) {
                       </div>
                     </article>
                   ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Incoming Requests */}
+        {currentPage === "incomingRequests" && (
+          <section className="customer-section">
+            <div className="customer-section-heading">
+              <div>
+                <h2>Incoming Requests</h2>
+                <p>Review requests for equipment you have listed.</p>
+              </div>
+              <CalendarDays />
+            </div>
+
+            {loadingOwnerReservations ? (
+              <p>Loading incoming requests...</p>
+            ) : ownerReservations.length === 0 ? (
+              <p>You don't have any reservation requests yet.</p>
+            ) : (
+              <div className="customer-reservations">
+                {ownerReservations.map((item) => (
+                  <article className="customer-reservation-card" key={item._id}>
+                    <div>
+                      <h3>{item.equipmentId?.equipmentName || "Equipment"}</h3>
+
+                      <p>
+                        Renter: {" "}
+                        {[
+                          item.customerId?.firstName,
+                          item.customerId?.lastName
+                        ].filter(Boolean).join(" ") || "Customer"}
+                      </p>
+
+                      {item.customerId?.email && (
+                        <p>Email: {item.customerId.email}</p>
+                      )}
+
+                      <p>
+                        Start: {" "}
+                        {item.startDate
+                          ? new Date(item.startDate).toLocaleDateString()
+                          : "Not recorded"}
+                      </p>
+
+                      <p>
+                        End: {" "}
+                        {item.endDate
+                          ? new Date(item.endDate).toLocaleDateString()
+                          : "Not recorded"}
+                      </p>
+
+                      <strong>
+                        Total: ₱{Number(item.totalPrice || 0).toLocaleString()}
+                      </strong>
+                    </div>
+
+                    <div className="customer-reservation-actions">
+                      <span
+                        className={`reservation-status ${item.status?.toLowerCase()}`}
+                      >
+                        {item.status}
+                      </span>
+
+                      {item.status === "Pending" && (
+                        <>
+                          <button
+                            disabled={processingReservationId === item._id}
+                            onClick={() =>
+                              handleOwnerReservationDecision(item._id, "Approved")
+                            }
+                          >
+                            {processingReservationId === item._id
+                              ? "Processing..."
+                              : "Approve"}
+                          </button>
+
+                          <button
+                            className="customer-cancel"
+                            disabled={processingReservationId === item._id}
+                            onClick={() =>
+                              handleOwnerReservationDecision(item._id, "Rejected")
+                            }
+                          >
+                            Reject
+                          </button>
+                        </>
+                      )}
+
+                      {item.status === "Approved" && (
+                        <button
+                          disabled={processingReservationId === item._id}
+                          onClick={() => setSelectedCheckoutReservation(item._id)}
+                        >
+                          {processingReservationId === item._id
+                            ? "Checking Out..."
+                            : "Check Out"}
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+
+            <div className="customer-section-heading" style={{ marginTop: "2rem" }}>
+              <div>
+                <h2>Return Requests</h2>
+                <p>Confirm when renters have returned your equipment.</p>
+              </div>
+            </div>
+            {ownerRentals.filter((rental) => rental.returnRequested && ["Active", "Overdue"].includes(rental.status)).length === 0 ? (
+              <p>No pending return requests.</p>
+            ) : (
+              <div className="customer-reservations">
+                {ownerRentals.filter((rental) => rental.returnRequested && ["Active", "Overdue"].includes(rental.status)).map((rental) => (
+                  <article className="customer-reservation-card" key={rental._id}>
+                    <div>
+                      <h3>{rental.equipmentId?.equipmentName || "Equipment"}</h3>
+                      <p>Renter: {[rental.customerId?.firstName, rental.customerId?.lastName].filter(Boolean).join(" ") || "Customer"}</p>
+                      <p>Status: Return requested</p>
+                    </div>
+                    <div className="customer-reservation-actions">
+                      <button disabled={processingReservationId === rental._id} onClick={() => handleOwnerConfirmReturn(rental._id)}>
+                        {processingReservationId === rental._id ? "Confirming..." : "Confirm Return"}
+                      </button>
+                    </div>
+                  </article>
+                ))}
               </div>
             )}
           </section>
@@ -887,6 +1208,33 @@ export default function CustomerPortal({ user, onLogout }) {
               <ClipboardList />
             </div>
 
+            <h3>Active Rentals</h3>
+            {activeRentals.length === 0 ? (
+              <p>You have no active rentals.</p>
+            ) : (
+              <div className="customer-reservations">
+                {activeRentals.map((rental) => (
+                  <article className="customer-reservation-card" key={rental._id}>
+                    <div>
+                      <h3>{rental.equipmentId?.equipmentName || "Equipment"}</h3>
+                      <p>Due date: {rental.dueDate ? new Date(rental.dueDate).toLocaleDateString() : "Not recorded"}</p>
+                      <p>Status: {rental.status}</p>
+                    </div>
+                    <div className="customer-reservation-actions">
+                      {rental.returnRequested ? (
+                        <span className="reservation-status pending">Return Requested</span>
+                      ) : (
+                        <button disabled={processingReservationId === rental._id} onClick={() => handleRequestEarlyReturn(rental._id)}>
+                          {processingReservationId === rental._id ? "Submitting..." : "Request Early Return"}
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+
+            <h3 style={{ marginTop: "2rem" }}>Completed Rentals</h3>
             {loadingRentalHistory ? (
               <p>Loading rental history...</p>
             ) : rentalHistory.length === 0 ? (
@@ -1116,7 +1464,7 @@ export default function CustomerPortal({ user, onLogout }) {
           </div>
         )}
 
-        {/* Booking Modal */}
+                {/* Booking Modal */}
         {selected && (
           <div
             className="booking-modal-overlay"
@@ -1156,8 +1504,9 @@ export default function CustomerPortal({ user, onLogout }) {
                   />
                 </label>
 
-                <button type="submit">
-                  <CalendarDays size={16} /> Submit reservation
+                <button type="submit" className="rentmate-action-btn">
+                  <CalendarDays size={16} />
+                  Submit reservation
                 </button>
 
                 <button
@@ -1172,6 +1521,77 @@ export default function CustomerPortal({ user, onLogout }) {
                   Cancel
                 </button>
               </form>
+            </section>
+          </div>
+        )}
+
+        {/* Check Out Confirmation Modal */}
+        {selectedCheckoutReservation && (
+          <div
+            className="listing-modal-overlay"
+            onClick={() => {
+              if (processingReservationId !== selectedCheckoutReservation) {
+                setSelectedCheckoutReservation("");
+              }
+            }}
+          >
+            <section
+              className="listing-modal"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2>Confirm Check Out</h2>
+              <p>Check out this equipment to the renter?</p>
+
+              <div className="listing-modal-actions">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCheckoutReservation("")}
+                  disabled={
+                    processingReservationId === selectedCheckoutReservation
+                  }
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleOwnerCheckout(selectedCheckoutReservation)
+                  }
+                  disabled={
+                    processingReservationId === selectedCheckoutReservation
+                  }
+                >
+                  {processingReservationId === selectedCheckoutReservation
+                    ? "Checking Out..."
+                    : "Confirm Check Out"}
+                </button>
+              </div>
+            </section>
+          </div>
+        )}        
+        
+        {/* Check Out Error Modal */}
+        {checkoutError && (
+          <div
+            className="listing-modal-overlay"
+            onClick={() => setCheckoutError("")}
+          >
+            <section
+              className="listing-modal"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2>Unable to Check Out</h2>
+              <p>{checkoutError}</p>
+
+              <div className="listing-modal-actions">
+                <button
+                  type="button"
+                  onClick={() => setCheckoutError("")}
+                >
+                  OK
+                </button>
+              </div>
             </section>
           </div>
         )}

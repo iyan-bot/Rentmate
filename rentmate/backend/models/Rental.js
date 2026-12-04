@@ -54,11 +54,16 @@ const rentalSchema = new mongoose.Schema(
       type: String,
       enum: ["Active", "Returned", "Overdue", "Cancelled"],
       default: "Active"
+    },
+    returnRequested: {
+      type: Boolean,
+      default: false
     }
   },
   { timestamps: true }
 );
 
 const Rental = mongoose.model("Rental", rentalSchema);
+
 
 export default Rental;

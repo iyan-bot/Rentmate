@@ -421,3 +421,29 @@
   opacity: 0.6;
   cursor: not-allowed;
 }
+.rentmate-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 18px;
+  border: 1px solid #7f9279;
+  border-radius: 8px;
+  background: #7f9279;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.rentmate-action-btn:hover {
+  background: #687d63;
+  transform: translateY(-1px);
+}
+
+.rentmate-action-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
