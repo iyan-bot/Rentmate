@@ -1,6 +1,6 @@
 import jwt from "jsonwebtoken";
 
-export const requireCustomer = (req, res, next) => {
+function authenticate(req, res, next) {
   const authHeader = req.headers.authorization;
   const token = authHeader?.startsWith("Bearer ")
     ? authHeader.slice(7)
@@ -10,20 +10,34 @@ export const requireCustomer = (req, res, next) => {
     return res.status(401).json({ message: "Please log in first." });
   }
 
-  let decoded;
-
   try {
-    decoded = jwt.verify(token, process.env.JWT_SECRET);
+    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    next();
   } catch {
     return res.status(401).json({ message: "Invalid or expired token." });
   }
+}
 
-  if (decoded.role !== "Customer") {
-    return res.status(403).json({
-      message: "Only customer accounts can add equipment.",
-    });
-  }
+export const requireCustomer = (req, res, next) => {
+  authenticate(req, res, () => {
+    if (req.user.role !== "Customer") {
+      return res.status(403).json({
+        message: "Only customer accounts can access this route.",
+      });
+    }
 
-  req.user = decoded;
-  next();
+    next();
+  });
+};
+
+export const requireAdmin = (req, res, next) => {
+  authenticate(req, res, () => {
+    if (req.user.role !== "Admin") {
+      return res.status(403).json({
+        message: "Only admin accounts can manage equipment.",
+      });
+    }
+
+    next();
+  });
 };

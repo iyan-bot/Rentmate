@@ -1,51 +1,29 @@
-
 import mongoose from "mongoose";
 
 const equipmentSchema = new mongoose.Schema(
   {
-    equipmentName: {
-      type: String,
-      required: true,
-      trim: true
-    },
+    equipmentName: { type: String, required: true, trim: true },
     ownerId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true
-    },
-    category: {
-      type: String,
-      required: true
-    },
-    description: {
-      type: String,
-      default: ""
-    },
-    pricePerDay: {
-      type: Number,
       required: true,
-      min: 0
     },
-    quantity: {
-      type: Number,
-      required: true,
-      min: 0
-    },
-    availableQuantity: {
-      type: Number,
-      required: true,
-      min: 0
-    },
+    category: { type: String, required: true },
+    description: { type: String, default: "" },
+    pricePerDay: { type: Number, required: true, min: 0 },
+    quantity: { type: Number, required: true, min: 0, default: 1 },
+    availableQuantity: { type: Number, required: true, min: 0, default: 1 },
+    image: { type: String, default: "" },
     condition: {
       type: String,
       enum: ["New", "Good", "Fair", "Damaged"],
-      default: "Good"
+      default: "Good",
     },
     status: {
       type: String,
       enum: ["Available", "Unavailable"],
-      default: "Available"
-    }
+      default: "Available",
+    },
   },
   { timestamps: true }
 );

@@ -955,3 +955,123 @@ td strong {
     align-items: flex-start;
   }
 }
+
+
+/* Equipment creation and image preview */
+.equipment-form .equipment-image-field {
+  grid-column: 1 / -1;
+}
+
+.equipment-form .equipment-image-field input[type="file"] {
+  width: 100%;
+  padding: 12px;
+  background: #fafaf7;
+  cursor: pointer;
+}
+
+.equipment-image-help {
+  color: #92958a;
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.equipment-image-preview {
+  display: block;
+  width: 100%;
+  max-width: 240px;
+  height: 150px;
+  object-fit: contain;
+  border: 1px solid #e7e3da;
+  border-radius: 8px;
+  background: #fafaf7;
+  padding: 5px;
+}
+
+.equipment-table-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.equipment-table-item img {
+  width: 42px;
+  height: 42px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #f4f4ef;
+}
+
+.equipment-form button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+
+/* Reservation table: evenly spaced columns with no owner column */
+.reservation-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.reservation-table th,
+.reservation-table td {
+  padding: 14px 16px;
+  vertical-align: middle;
+}
+
+.reservation-table th:nth-child(1) { width: 19%; }
+.reservation-table th:nth-child(2) { width: 23%; }
+.reservation-table th:nth-child(3),
+.reservation-table th:nth-child(4) { width: 14%; }
+.reservation-table th:nth-child(5) { width: 15%; }
+.reservation-table th:nth-child(6) { width: 15%; }
+
+.reservation-table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.reservation-table td:nth-child(3),
+.reservation-table td:nth-child(4),
+.reservation-table td:nth-child(5),
+.reservation-table td:nth-child(6) {
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .reservation-table {
+    min-width: 760px;
+  }
+}
+
+.reservation-table .status.unavailable {
+  background: #f8e9e6;
+  color: #b65e50;
+}
+
+.reservation-table .status.pending-status {
+  white-space: nowrap;
+}
+
+
+/* Admin dashboard overview */
+.dashboard-overview { display: grid; gap: 20px; }
+.dashboard-overview .summary-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 0; }
+.dashboard-overview .summary-card { width: 100%; min-width: 0; text-align: left; }
+.dashboard-overview .summary-card span { color: #6f7469; font-size: 11px; font-weight: 600; }
+.dashboard-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.dashboard-panel { min-width: 0; }
+.dashboard-action-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 13px 0; border-top: 1px solid #eeece6; }
+.dashboard-row-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dashboard-row-main strong { color: #464940; font-size: 11px; }
+.dashboard-row-main span { color: #73766d; font-size: 10px; overflow-wrap: anywhere; }
+.dashboard-row-main small { color: #999b91; font-size: 9px; }
+.dashboard-button-group { display: flex; gap: 6px; flex-shrink: 0; }
+.dashboard-button-group button { border: 0; border-radius: 5px; padding: 7px 9px; font-size: 9px; font-weight: 700; cursor: pointer; }
+.approve-button { color: #58734e; background: #eaf1e7; }
+.reject-button { color: #a9574c; background: #f8eae7; }
+.text-link { border: 0; background: transparent; color: #718567; font-size: 10px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.overdue-panel { border-top: 3px solid #c86d61; }
+.overdue-panel .card-heading h3 { color: #a94f45; }
+@media (max-width: 1050px) { .dashboard-overview .summary-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .dashboard-grid { grid-template-columns: 1fr; } .dashboard-action-row { align-items: flex-start; flex-direction: column; } .dashboard-button-group { flex-wrap: wrap; } }

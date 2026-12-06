@@ -5,7 +5,10 @@ import {
   Package,
   CalendarDays,
   ClipboardList,
-  AlertTriangle
+  AlertTriangle,
+  Search,
+  X,
+  ArrowUpDown
 } from "lucide-react";
 import "./styles/CustomerPortal.css";
 
@@ -15,6 +18,9 @@ export default function CustomerPortal({ user, onLogout }) {
   const customerId = user.id || user._id;
 
   const [equipment, setEquipment] = useState([]);
+  const [equipmentSearch, setEquipmentSearch] = useState("");
+  const [equipmentCategory, setEquipmentCategory] = useState("All");
+  const [equipmentSort, setEquipmentSort] = useState("newest");
   const [allEquipment, setAllEquipment] = useState([]);
   const [reservations, setReservations] = useState([]);
   const [ownerReservations, setOwnerReservations] = useState([]);
@@ -701,83 +707,112 @@ async function handleOwnerReservationDecision(reservationId, status) {
     };
   }, [customerId]);
 
+  const categoryOptions = ["All", "Cameras", "Lenses", "Lighting", "Accessories", "Other"];
+  const getEquipmentCategory = (item) => {
+    const category = String(item.category || "").toLowerCase();
+    if (category.includes("camera")) return "Cameras";
+    if (category.includes("lens")) return "Lenses";
+    if (category.includes("light")) return "Lighting";
+    if (category.includes("accessor")) return "Accessories";
+    return "Other";
+  };
+
+  const filteredEquipment = equipment
+    .filter((item) => {
+      const searchText = `${item.equipmentName || ""} ${item.category || ""} ${item.description || ""}`.toLowerCase();
+      const matchesSearch = searchText.includes(equipmentSearch.trim().toLowerCase());
+      const matchesCategory = equipmentCategory === "All" || getEquipmentCategory(item) === equipmentCategory;
+      return matchesSearch && matchesCategory;
+    })
+    .sort((a, b) => {
+      if (equipmentSort === "price-low") return Number(a.pricePerDay) - Number(b.pricePerDay);
+      if (equipmentSort === "price-high") return Number(b.pricePerDay) - Number(a.pricePerDay);
+      return new Date(b.createdAt || b.updatedAt || 0) - new Date(a.createdAt || a.updatedAt || 0);
+    });
+
   return (
     <div className="customer-portal">
-      <header className="customer-header">
-        <div className="customer-brand">
-          <div className="brand-icon">
-            <Camera />
+      <div className="customer-layout">
+        <aside className="customer-sidebar">
+          <div className="customer-brand">
+            <div className="brand-icon">
+              <Camera />
+            </div>
+            <div>
+              Rent<span>Mate</span>
+            </div>
           </div>
-          <div>
-            Rent<span>Mate</span>
+
+          <p className="customer-sidebar-label">MAIN MENU</p>
+
+          <nav className="customer-sidebar-nav" aria-label="Customer navigation">
+            <button
+              type="button"
+              className={currentPage === "dashboard" ? "active" : ""}
+              onClick={() => setCurrentPage("dashboard")}
+            >
+              <Package size={18} />
+              <span>Available Equipment</span>
+            </button>
+
+            <button
+              type="button"
+              className={currentPage === "reservations" ? "active" : ""}
+              onClick={() => setCurrentPage("reservations")}
+            >
+              <CalendarDays size={18} />
+              <span>My Reservations</span>
+            </button>
+
+            <button
+              type="button"
+              className={currentPage === "history" ? "active" : ""}
+              onClick={() => setCurrentPage("history")}
+            >
+              <ClipboardList size={18} />
+              <span>Rental History</span>
+            </button>
+
+            <button
+              type="button"
+              className={currentPage === "reportDamage" ? "active" : ""}
+              onClick={() => setCurrentPage("reportDamage")}
+            >
+              <AlertTriangle size={18} />
+              <span>Report Damage</span>
+            </button>
+
+            <button
+              type="button"
+              className={currentPage === "myReports" ? "active" : ""}
+              onClick={() => setCurrentPage("myReports")}
+            >
+              <ClipboardList size={18} />
+              <span>My Reports</span>
+            </button>
+          </nav>
+
+          <div className="customer-sidebar-account">
+            <div className="customer-sidebar-user">
+              <div className="customer-sidebar-avatar">
+                {(user.firstName || "C").charAt(0).toUpperCase()}
+              </div>
+              <div>
+                <strong>{user.firstName} {user.lastName || ""}</strong>
+                <span>Customer</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="customer-sidebar-logout"
+              onClick={onLogout}
+            >
+              <LogOut size={16} />
+              <span>Log out</span>
+            </button>
           </div>
-        </div>
-
-        <div className="customer-account">
-          <span>Welcome, {user.firstName}!</span>
-          <button onClick={onLogout}>
-            <LogOut size={16} /> Logout
-          </button>
-        </div>
-      </header>
-
-      <nav className="customer-nav">
-        <button
-          className={currentPage === "dashboard" ? "active" : ""}
-          onClick={() => setCurrentPage("dashboard")}
-        >
-          Available Equipment
-        </button>
-
-        <button
-          className={currentPage === "addEquipment" ? "active" : ""}
-          onClick={() => setCurrentPage("addEquipment")}
-        >
-          Add Equipment
-        </button>
-
-        <button
-          className={currentPage === "myListings" ? "active" : ""}
-          onClick={() => setCurrentPage("myListings")}
-        >
-          My Listings
-        </button>
-
-        <button
-          className={currentPage === "reservations" ? "active" : ""}
-          onClick={() => setCurrentPage("reservations")}
-        >
-          My Reservations
-        </button>
-
-        <button
-          className={currentPage === "incomingRequests" ? "active" : ""}
-          onClick={() => setCurrentPage("incomingRequests")}
-        >
-          Incoming Requests
-        </button>
-
-        <button
-          className={currentPage === "history" ? "active" : ""}
-          onClick={() => setCurrentPage("history")}
-        >
-          Rental History
-        </button>
-
-        <button
-          className={currentPage === "reportDamage" ? "active" : ""}
-          onClick={() => setCurrentPage("reportDamage")}
-        >
-          Report Damage
-        </button>
-
-        <button
-          className={currentPage === "myReports" ? "active" : ""}
-          onClick={() => setCurrentPage("myReports")}
-        >
-          My Reports
-        </button>
-      </nav>
+        </aside>
 
       <main className="customer-content">
         {/* Available Equipment */}
@@ -786,39 +821,132 @@ async function handleOwnerReservationDecision(reservationId, status) {
             <div className="customer-section-heading">
               <div>
                 <h2>Available Equipment</h2>
-                <p>Choose an item you want to rent.</p>
+                <p>Find the equipment you need for your next project.</p>
               </div>
               <Package />
             </div>
 
-            {loading ? (
-              <p>Loading equipment...</p>
-            ) : equipment.length === 0 ? (
-              <p>No available equipment at the moment.</p>
-            ) : (
-              <div className="customer-equipment-grid">
-                {equipment.map((item) => (
-                  <article
-                    className="customer-equipment-card"
-                    key={item._id}
+            <div className="equipment-toolbar">
+              <label className="equipment-search">
+                <Search size={18} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={equipmentSearch}
+                  onChange={(e) => setEquipmentSearch(e.target.value)}
+                  placeholder="Search cameras, lenses, lights..."
+                  aria-label="Search equipment"
+                />
+                {equipmentSearch && (
+                  <button
+                    type="button"
+                    className="equipment-search-clear"
+                    onClick={() => setEquipmentSearch("")}
+                    aria-label="Clear search"
                   >
-                    <div className="customer-equipment-icon">
-                      <Camera size={30} />
-                    </div>
+                    <X size={16} />
+                  </button>
+                )}
+              </label>
 
-                    <span>{item.category}</span>
-                    <h3>{item.equipmentName}</h3>
+              <label className="equipment-sort">
+                <ArrowUpDown size={16} aria-hidden="true" />
+                <select
+                  value={equipmentSort}
+                  onChange={(e) => setEquipmentSort(e.target.value)}
+                  aria-label="Sort equipment"
+                >
+                  <option value="newest">Newest</option>
+                  <option value="price-low">Price: low to high</option>
+                  <option value="price-high">Price: high to low</option>
+                </select>
+              </label>
+            </div>
 
-                    <strong>
-                      ₱{Number(item.pricePerDay).toLocaleString()} / day
-                    </strong>
+            <div className="equipment-category-chips" aria-label="Filter by category">
+              {categoryOptions.map((category) => (
+                <button
+                  type="button"
+                  key={category}
+                  className={equipmentCategory === category ? "active" : ""}
+                  onClick={() => setEquipmentCategory(category)}
+                  aria-pressed={equipmentCategory === category}
+                >
+                  {category}
+                </button>
+              ))}
+            </div>
 
-                    <button onClick={() => setSelected(item)}>
-                      Rent this item
+            {loading ? (
+              <p className="equipment-loading">Loading equipment...</p>
+            ) : filteredEquipment.length === 0 ? (
+              <div className="equipment-empty-state">
+                <div className="equipment-empty-icon">
+                  <Package size={28} />
+                </div>
+                <h3>
+                  {equipment.length === 0
+                    ? "Nothing to rent right now. Check back soon."
+                    : "No equipment matches your filters."}
+                </h3>
+                {equipment.length > 0 && (
+                  <>
+                    <p>Try another search or category.</p>
+                    <button
+                      type="button"
+                      className="equipment-clear-filters"
+                      onClick={() => {
+                        setEquipmentSearch("");
+                        setEquipmentCategory("All");
+                        setEquipmentSort("newest");
+                      }}
+                    >
+                      Clear filters
                     </button>
-                  </article>
-                ))}
+                  </>
+                )}
               </div>
+            ) : (
+              <>
+                <p className="equipment-results-count">
+                  {filteredEquipment.length} {filteredEquipment.length === 1 ? "item" : "items"} available
+                </p>
+                <div className="customer-equipment-grid">
+                  {filteredEquipment.map((item) => (
+                    <article className="customer-equipment-card" key={item._id}>
+                      <div className="equipment-card-image-wrap">
+                        {item.image ? (
+                          <img
+                            className="customer-equipment-photo"
+                            src={item.image}
+                            alt={item.equipmentName || "Equipment"}
+                          />
+                        ) : (
+                          <div className="customer-equipment-icon">
+                            <Camera size={30} />
+                          </div>
+                        )}
+                        <span className="equipment-category-badge">
+                          {item.category || "Other"}
+                        </span>
+                      </div>
+
+                      <div className="equipment-card-details">
+                        <h3>{item.equipmentName}</h3>
+                        <strong className="equipment-card-price">
+                          ₱{Number(item.pricePerDay).toLocaleString()} <span>/ day</span>
+                        </strong>
+                        <p className="equipment-availability">
+                          <span aria-hidden="true" />
+                          {Number(item.availableQuantity ?? item.quantity ?? 0)} available
+                        </p>
+                        <button type="button" onClick={() => setSelected(item)}>
+                          Rent this item
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </>
             )}
           </section>
         )}
@@ -972,9 +1100,24 @@ async function handleOwnerReservationDecision(reservationId, status) {
                       className="customer-equipment-card"
                       key={item._id}
                     >
-                      <div className="customer-equipment-icon">
-                        <Camera size={30} />
-                      </div>
+                      {item.image ? (
+                        <img
+                          className="customer-equipment-photo"
+                          src={item.image}
+                          alt={item.equipmentName || "Equipment"}
+                          style={{
+                            width: "100%",
+                            height: "180px",
+                            objectFit: "cover",
+                            borderRadius: "12px",
+                            display: "block",
+                          }}
+                        />
+                      ) : (
+                        <div className="customer-equipment-icon">
+                          <Camera size={30} />
+                        </div>
+                      )}
 
                       <span>{item.category}</span>
                       <h3>{item.equipmentName}</h3>
@@ -1596,6 +1739,7 @@ async function handleOwnerReservationDecision(reservationId, status) {
           </div>
         )}
       </main>
+      </div>
     </div>
   );
 }

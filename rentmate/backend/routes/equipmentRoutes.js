@@ -4,16 +4,17 @@ import {
   getEquipmentById,
   createEquipment,
   updateEquipment,
-  deleteEquipment
+  deleteEquipment,
 } from "../controllers/equipmentController.js";
-import { requireCustomer } from "../middleware/auth.js";
+import { requireAdmin } from "../middleware/auth.js";
 
 const router = express.Router();
 
 router.get("/", getEquipment);
 router.get("/:id", getEquipmentById);
-router.put("/:id", requireCustomer, updateEquipment);
-router.delete("/:id", requireCustomer, deleteEquipment);
-router.post("/", requireCustomer, createEquipment);
+
+router.post("/", requireAdmin, createEquipment);
+router.put("/:id", requireAdmin, updateEquipment);
+router.delete("/:id", requireAdmin, deleteEquipment);
 
 export default router;

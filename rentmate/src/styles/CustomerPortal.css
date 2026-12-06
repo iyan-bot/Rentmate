@@ -1,4 +1,3 @@
-
 .customer-portal {
   min-height: 100vh;
   background: #f3f1eb;
@@ -47,9 +46,13 @@
 }
 
 .customer-content {
-  max-width: 1200px;
-  margin: auto;
-  padding: 45px 25px;
+  flex: 1;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 40px;
 }
 
 .customer-welcome {
@@ -89,8 +92,11 @@
 
 .customer-equipment-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 24px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .customer-equipment-card,
@@ -187,24 +193,6 @@
   color: #555;
 }
 
-@media (max-width: 600px) {
-  .customer-header {
-    padding: 15px;
-  }
-
-  .customer-account span {
-    display: none;
-  }
-
-  .customer-content {
-    padding: 30px 16px;
-  }
-
-  .customer-welcome h1 {
-    font-size: 26px;
-  }
-}
-
 .customer-reservations {
   display: flex;
   flex-direction: column;
@@ -282,17 +270,6 @@
   background: #fee2e2;
 }
 
-@media (max-width: 600px) {
-  .customer-reservation-card {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .customer-reservation-actions {
-    align-items: flex-start;
-  }
-}
-
 /* Booking Modal */
 .booking-modal-overlay {
   position: fixed;
@@ -320,36 +297,141 @@
     opacity: 0;
     transform: translateY(15px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
 
-.customer-nav {
+/* Sidebar layout */
+.customer-layout {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 12px 5%;
-  background: white;
-  border-bottom: 1px solid #e9e6de;
+  align-items: stretch;
+  min-height: 100vh;
+  width: 100%;
 }
 
-.customer-nav button {
-  padding: 10px 14px;
-  border: none;
-  border-radius: 6px;
+.customer-sidebar {
+  width: 250px;
+  flex: 0 0 250px;
+  min-height: 100vh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 25px 18px 20px;
+  background: white;
+  border-right: 1px solid #e9e6de;
+}
+
+.customer-sidebar .customer-brand {
+  padding: 0 8px;
+  margin-bottom: 42px;
+}
+
+.customer-sidebar-label {
+  margin: 0 10px 14px;
+  color: #a0a197;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+}
+
+.customer-sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.customer-sidebar-nav button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 13px 12px;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
-  color: #555;
+  color: #77796f;
   font: inherit;
   font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.customer-sidebar-nav button:hover,
+.customer-sidebar-nav button.active {
+  background: #edf0e9;
+  color: #62765a;
+}
+
+.customer-sidebar-nav button.active {
+  font-weight: 700;
+}
+
+.customer-sidebar-account {
+  margin-top: auto;
+  padding-top: 18px;
+  border-top: 1px solid #eeeae2;
+}
+
+.customer-sidebar-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.customer-sidebar-avatar {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #e8e4d9;
+  color: #7f9279;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.customer-sidebar-user strong,
+.customer-sidebar-user span {
+  display: block;
+}
+
+.customer-sidebar-user strong {
+  color: #353630;
+  font-size: 12px;
+}
+
+.customer-sidebar-user span {
+  margin-top: 3px;
+  color: #929389;
+  font-size: 11px;
+}
+
+.customer-sidebar-logout {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 4px;
+  border: 0;
+  background: transparent;
+  color: #9b7770;
+  font: inherit;
+  font-size: 12px;
   cursor: pointer;
 }
 
-.customer-nav button:hover,
-.customer-nav button.active {
-  background: #edf0e9;
-  color: #62765a;
+.customer-sidebar-logout:hover {
+  color: #80564f;
+}
+
+/* Existing horizontal navigation is no longer needed */
+.customer-nav {
+  display: none;
 }
 
 .listing-modal-overlay {
@@ -421,6 +503,8 @@
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+/* RentMate action buttons */
 .rentmate-action-btn {
   display: inline-flex;
   align-items: center;
@@ -446,4 +530,295 @@
   opacity: 0.6;
   cursor: not-allowed;
   transform: none;
+}
+
+/* Responsive layout */
+@media (max-width: 800px) {
+  .customer-sidebar {
+    width: 210px;
+    flex-basis: 210px;
+    padding: 22px 12px;
+  }
+
+  .customer-content {
+    padding: 28px 20px;
+  }
+}
+
+@media (max-width: 600px) {
+  .customer-header {
+    padding: 15px;
+  }
+
+  .customer-account span {
+    display: none;
+  }
+
+  .customer-layout {
+    flex-direction: column;
+  }
+
+  .customer-sidebar {
+    width: 100%;
+    min-height: auto;
+    flex-basis: auto;
+    padding: 16px;
+    border-right: 0;
+    border-bottom: 1px solid #e9e6de;
+  }
+
+  .customer-sidebar .customer-brand {
+    margin-bottom: 20px;
+  }
+
+  .customer-sidebar-label {
+    margin-bottom: 8px;
+  }
+
+  .customer-sidebar-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .customer-sidebar-nav button {
+    padding: 10px;
+    font-size: 12px;
+  }
+
+  .customer-sidebar-account {
+    margin-top: 18px;
+  }
+
+  .customer-content {
+    padding: 24px 16px;
+  }
+
+  .customer-welcome h1 {
+    font-size: 26px;
+  }
+
+  .customer-reservation-card {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .customer-reservation-actions {
+    align-items: flex-start;
+  }
+}
+
+
+/* Available equipment search and filters */
+.equipment-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 24px 0 14px;
+}
+.equipment-search,
+.equipment-sort {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #e2dfd6;
+  border-radius: 10px;
+  background: #fff;
+  color: #85877e;
+}
+.equipment-search {
+  flex: 1;
+  padding: 0 13px;
+}
+.equipment-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 13px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #353630;
+  font: inherit;
+  font-size: 13px;
+}
+.equipment-search input:focus-visible {
+  outline: none;
+}
+.equipment-search-clear {
+  display: grid;
+  place-items: center;
+  padding: 5px;
+  border: 0;
+  background: transparent;
+  color: #85877e;
+  cursor: pointer;
+}
+.equipment-sort {
+  padding: 0 12px;
+}
+.equipment-sort select {
+  max-width: 100%;
+  padding: 13px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #55574f;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.equipment-category-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+.equipment-category-chips button {
+  padding: 8px 14px;
+  border: 1px solid #e1ded5;
+  border-radius: 999px;
+  background: #fff;
+  color: #77796f;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.equipment-category-chips button:hover,
+.equipment-category-chips button.active {
+  border-color: #7f9279;
+  background: #e8ede4;
+  color: #52664b;
+}
+.equipment-results-count {
+  margin: 0 0 14px;
+  color: #85877e;
+  font-size: 12px;
+}
+.equipment-card-image-wrap {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 16px;
+  border-radius: 10px;
+  background: #edf0e9;
+}
+.customer-equipment-card .customer-equipment-photo {
+  width: 100%;
+  height: 180px;
+  display: block;
+  object-fit: cover;
+}
+.customer-equipment-card .customer-equipment-icon {
+  height: 180px;
+  margin: 0;
+  border-radius: 0;
+}
+.equipment-category-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(255,255,255,.94);
+  color: #5e7255;
+  font-size: 10px;
+  font-weight: 700;
+}
+.equipment-card-details h3 {
+  min-height: 40px;
+  margin: 0 0 9px;
+  color: #353630;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.equipment-card-price {
+  display: block;
+  margin-bottom: 10px;
+  color: #353630;
+  font-size: 16px;
+}
+.equipment-card-price span {
+  color: #85877e;
+  font-size: 12px;
+  font-weight: 400;
+}
+.equipment-availability {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 16px;
+  color: #5f7656;
+  font-size: 12px;
+}
+.equipment-availability > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #7f9279;
+}
+.customer-equipment-card .equipment-card-details button {
+  padding: 12px 14px;
+  font-size: 13px;
+}
+.equipment-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 260px;
+  padding: 36px 20px;
+  border: 1px dashed #d9d6cc;
+  border-radius: 14px;
+  background: rgba(255,255,255,.55);
+  text-align: center;
+}
+.equipment-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  margin-bottom: 16px;
+  border-radius: 50%;
+  background: #e8ede4;
+  color: #718568;
+}
+.equipment-empty-state h3 {
+  margin: 0;
+  color: #45473f;
+  font-size: 16px;
+  font-weight: 600;
+}
+.equipment-empty-state p {
+  margin: 8px 0 0;
+  color: #85877e;
+  font-size: 13px;
+}
+.equipment-clear-filters {
+  margin-top: 18px;
+  padding: 9px 15px;
+  border: 1px solid #7f9279;
+  border-radius: 8px;
+  background: white;
+  color: #62765a;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.equipment-loading {
+  padding: 28px 0;
+  color: #85877e;
+  font-size: 13px;
+}
+@media (max-width: 600px) {
+  .equipment-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .equipment-sort {
+    justify-content: space-between;
+  }
+  .equipment-sort select {
+    flex: 1;
+  }
 }

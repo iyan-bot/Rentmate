@@ -8,6 +8,25 @@ import "./styles/admin-portal.css";
 
 const API_URL = "http://localhost:5000/api";
 
+function getAuthHeaders(json = true) {
+  const token = localStorage.getItem("rentmateToken");
+  return {
+    ...(json ? { "Content-Type": "application/json" } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {})
+  };
+}
+
+async function createEquipment(equipment) {
+  const response = await fetch(`${API_URL}/equipment`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(equipment)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.message || "Failed to add equipment");
+  return data;
+}
+
 async function fetchEquipment() {
   const response = await fetch(`${API_URL}/equipment`);
   if (!response.ok) throw new Error("Failed to fetch equipment");
@@ -16,7 +35,8 @@ async function fetchEquipment() {
 
 async function removeEquipment(id) {
   const response = await fetch(`${API_URL}/equipment/${id}`, {
-    method: "DELETE"
+    method: "DELETE",
+    headers: getAuthHeaders(false)
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
@@ -161,7 +181,7 @@ function formatRental(rental) {
     id: rental._id,
     name: customerName || "Unknown customer",
     item: equipmentName,
-    status: rental.status === "Active" ? "Check-in" : rental.status === "Overdue" ? "Pending" : rental.status
+    status: rental.status === "Active" ? "Check-in" : rental.status
   };
 }
 
@@ -181,6 +201,14 @@ function AdminPortal({ currentUser, onLogout }) {
     dueDate: ""
   });
   const [equipment, setEquipment] = useState([]);
+  const [showEquipmentForm, setShowEquipmentForm] = useState(false);
+  const [savingEquipment, setSavingEquipment] = useState(false);
+  const [equipmentImage, setEquipmentImage] = useState("");
+  const [equipmentForm, setEquipmentForm] = useState({
+    equipmentName: "",
+    category: "Camera",
+    pricePerDay: ""
+  });
   const [loadingEquipment, setLoadingEquipment] = useState(true);
   const [month, setMonth] = useState(10);
   const [year, setYear] = useState(2026);
@@ -295,7 +323,7 @@ useEffect(() => {
     { name: "Dashboard", icon: LayoutDashboard },
     { name: "Equipment", icon: Package },
     { name: "Reservations", icon: CalendarDays },
-    { name: "Rental Log", icon: ClipboardList },
+    { name: "Active Rentals", icon: ClipboardList },
     { name: "Rental History", icon: ClipboardList },
     { name: "Damage Reports", icon: AlertTriangle },
   ];
@@ -310,6 +338,56 @@ useEffect(() => {
       setYear(year - 1);
     } else {
       setMonth(next);
+    }
+  }
+
+  function handleEquipmentImageChange(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      alert("Please choose an image file.");
+      event.target.value = "";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      alert("Please choose an image smaller than 5 MB.");
+      event.target.value = "";
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => setEquipmentImage(String(reader.result || ""));
+    reader.onerror = () => alert("Unable to read this image. Please try another file.");
+    reader.readAsDataURL(file);
+  }
+
+  async function handleAddEquipment(event) {
+    event.preventDefault();
+    if (!equipmentImage) {
+      alert("Please choose an equipment image.");
+      return;
+    }
+
+    setSavingEquipment(true);
+    try {
+      const result = await createEquipment({
+        equipmentName: equipmentForm.equipmentName.trim(),
+        category: equipmentForm.category,
+        pricePerDay: Number(equipmentForm.pricePerDay),
+        quantity: 1,
+        availableQuantity: 1,
+        image: equipmentImage
+      });
+      setEquipment(previous => [result.equipment, ...previous]);
+      setEquipmentForm({ equipmentName: "", category: "Camera", pricePerDay: "" });
+      setEquipmentImage("");
+      setShowEquipmentForm(false);
+      alert("Equipment added successfully.");
+    } catch (error) {
+      console.error("Add equipment error:", error);
+      alert(error.message || "Unable to add equipment.");
+    } finally {
+      setSavingEquipment(false);
     }
   }
 
@@ -428,6 +506,50 @@ useEffect(() => {
     } catch (error) {
       console.error("Reservation update error:", error);
       alert(error.message || "Unable to update reservation.");
+    }
+  }
+
+  async function markPickedUp(reservation) {
+    if (!window.confirm("Mark this reservation as picked up?")) return;
+
+    const equipmentItem = reservation.equipmentId;
+    const customer = reservation.customerId;
+    if (!equipmentItem?._id || !customer?._id) {
+      alert("Reservation is missing its customer or equipment details.");
+      return;
+    }
+
+    const start = new Date(reservation.startDate);
+    const end = new Date(reservation.endDate);
+    const rentalDays = Math.max(1, Math.ceil((end - start) / (1000 * 60 * 60 * 24)));
+    const pricePerDay = Number(equipmentItem.pricePerDay || 0);
+
+    try {
+      await createRental({
+        customerId: customer._id,
+        equipmentId: equipmentItem._id,
+        reservationId: reservation._id,
+        checkOutDate: start.toISOString(),
+        dueDate: end.toISOString(),
+        rentalDays,
+        pricePerDay,
+        totalAmount: Number(reservation.totalPrice ?? rentalDays * pricePerDay),
+        lateFee: 0,
+        status: "Active"
+      });
+      await updateReservation(reservation._id, { status: "Checked In" });
+
+      const [freshReservations, freshRentals, freshEquipment] = await Promise.all([
+        fetchReservations(), fetchRentals(), fetchEquipment()
+      ]);
+      setReservations(freshReservations);
+      setRentals(freshRentals.filter(r => ["Active", "Overdue"].includes(r.status)).map(formatRental));
+      setRentalHistory(freshRentals.filter(r => r.status === "Returned").map(formatRental));
+      setEquipment(freshEquipment);
+      alert("Pickup recorded successfully.");
+    } catch (error) {
+      console.error("Pickup update error:", error);
+      alert(error.message || "Unable to record pickup.");
     }
   }
 
@@ -577,7 +699,7 @@ async function handleDeleteDamageReport(id) {
           </button>
           <div className="breadcrumb">RentMate <span>/</span> {activePage}</div>
           <div className="topbar-right">
-            <span className="today-date">Tuesday, November 10, 2026</span>
+            <span className="today-date">{new Date().toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" })}</span>
             <button className="notification" title="Notifications">
               <Bell size={19} /><i />
             </button>
@@ -594,61 +716,74 @@ async function handleDeleteDamageReport(id) {
               const date = new Date(value);
               return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
             };
-            const activeRentals = rentals.filter(r => r.status === "Check-in");
-            const returnsToday = activeRentals.filter(r => dateKey(r.dueDate) === todayKey);
-            const overdueItems = rentals.filter(r => r.status === "Pending" || (r.dueDate && dateKey(r.dueDate) < todayKey));
+            const activeRentals = rentals.filter(r => ["Check-in", "Overdue"].includes(r.status));
             const pickupsToday = reservations.filter(r => r.status === "Approved" && dateKey(r.startDate) === todayKey);
-            const returnsTodayList = activeRentals.filter(r => dateKey(r.dueDate) === todayKey);
+            const returnsToday = activeRentals.filter(r => dateKey(r.dueDate) === todayKey);
+            const overdueItems = activeRentals.filter(r => r.status === "Overdue" || (r.dueDate && dateKey(r.dueDate) < todayKey));
+            const pendingReservations = reservations.filter(r => ["Pending", "Pending Approval"].includes(r.status));
+            const openDamageReports = damageReports.filter(r => !["Resolved", "Rejected", "Closed"].includes(r.status));
             const customerName = customer => customer && typeof customer === "object"
               ? `${customer.firstName || ""} ${customer.lastName || ""}`.trim() || "Unknown customer"
               : "Unknown customer";
             const equipmentName = item => item && typeof item === "object" ? item.equipmentName || "Unknown equipment" : "Unknown equipment";
-            const shortDate = value => value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Time not set";
+            const timeLabel = value => value ? new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "Time not set";
+            const dateLabel = value => value ? new Date(value).toLocaleDateString() : "Date not set";
 
             return (
-              <section className="dashboard-overview" style={{ display: "grid", gap: 24 }}>
+              <section className="dashboard-overview">
                 <div className="summary-cards">
-                  <SummaryCard icon={<ClipboardList />} label="Active Rentals" value={activeRentals.length} onClick={() => setActivePage("Rental Log")} />
-                  <SummaryCard icon={<Clock />} label="Returns Due Today" value={returnsToday.length} onClick={() => setActivePage("Rental Log")} />
-                  <SummaryCard icon={<CalendarDays />} label="Pending Pickups / Check-outs" value={pickupsToday.length} onClick={() => setActivePage("Reservations")} />
-                  <SummaryCard icon={<AlertTriangle />} label="Overdue Items" value={overdueItems.length} onClick={() => setActivePage("Rental Log")} />
+                  <SummaryCard icon={<ClipboardList />} label="Active Rentals" value={activeRentals.length} />
+                  <SummaryCard icon={<AlertTriangle />} label="Overdue Items" value={overdueItems.length} />
+                  <SummaryCard icon={<CalendarDays />} label="Pending Requests" value={pendingReservations.length} />
+                  <SummaryCard icon={<AlertTriangle />} label="Open Damage Reports" value={openDamageReports.length} />
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 20 }}>
-                  <div className="content-card">
-                    <div className="card-heading">
-                      <h3>Pickups Scheduled Today</h3>
-                      <span>{pickupsToday.length} bookings</span>
-                    </div>
-                    {pickupsToday.length === 0 ? (
-                      <p className="empty-message">No pickups scheduled for today.</p>
-                    ) : pickupsToday.map(item => (
-                      <div key={item._id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "14px 0", borderBottom: "1px solid #e5e7eb" }}>
-                        <div>
-                          <strong>{customerName(item.customerId)}</strong>
-                          <div>{equipmentName(item.equipmentId)}</div>
-                          <small>{shortDate(item.startDate)}</small>
-                        </div>
-                        <button className="return-button" onClick={() => setActivePage("Reservations")}>Check Out</button>
+                <div className="dashboard-grid">
+                  <div className="content-card dashboard-panel">
+                    <div className="card-heading"><h3>Pickups Today</h3><span>{pickupsToday.length} bookings</span></div>
+                    {pickupsToday.length === 0 ? <p className="empty-message">No pickups scheduled for today.</p> : pickupsToday.map(item => (
+                      <div className="dashboard-action-row" key={item._id}>
+                        <div className="dashboard-row-main"><strong>{equipmentName(item.equipmentId)}</strong><span>{customerName(item.customerId)}</span><small>{timeLabel(item.startDate)}</small></div>
+                        <button className="return-button" onClick={() => markPickedUp(item)}>Mark as picked up</button>
                       </div>
                     ))}
                   </div>
 
-                  <div className="content-card">
-                    <div className="card-heading">
-                      <h3>Returns Scheduled Today</h3>
-                      <span>{returnsTodayList.length} items</span>
-                    </div>
-                    {returnsTodayList.length === 0 ? (
-                      <p className="empty-message">No returns due today.</p>
-                    ) : returnsTodayList.map(item => (
-                      <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "14px 0", borderBottom: "1px solid #e5e7eb" }}>
-                        <div>
-                          <strong>{item.name}</strong>
-                          <div>{item.item}</div>
-                          <small>Due {item.dueDate ? new Date(item.dueDate).toLocaleDateString() : "today"}</small>
-                        </div>
-                        <button className="return-button" onClick={() => setActivePage("Rental Log")}>Process Return</button>
+                  <div className="content-card dashboard-panel">
+                    <div className="card-heading"><h3>Returns Today</h3><span>{returnsToday.length} items</span></div>
+                    {returnsToday.length === 0 ? <p className="empty-message">No returns due today.</p> : returnsToday.map(item => (
+                      <div className="dashboard-action-row" key={item.id}>
+                        <div className="dashboard-row-main"><strong>{item.item}</strong><span>{item.name}</span><small>{timeLabel(item.dueDate)}</small></div>
+                        <button className="return-button" onClick={() => markReturned(item.id)}>Mark as returned</button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="content-card dashboard-panel overdue-panel">
+                    <div className="card-heading"><h3>Overdue Items</h3><button className="text-link" onClick={() => setActivePage("Active Rentals")}>View rental log</button></div>
+                    {overdueItems.length === 0 ? <p className="empty-message">No overdue items.</p> : overdueItems.map(item => (
+                      <div className="dashboard-action-row" key={item.id}>
+                        <div className="dashboard-row-main"><strong>{item.item}</strong><span>{item.name}</span><small>Due {dateLabel(item.dueDate)}</small></div>
+                        <span className="status unavailable">Overdue</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="content-card dashboard-panel">
+                    <div className="card-heading"><h3>Pending Requests</h3><button className="text-link" onClick={() => setActivePage("Reservations")}>View all</button></div>
+                    {pendingReservations.length === 0 ? <p className="empty-message">No pending requests.</p> : pendingReservations.slice(0, 5).map(item => (
+                      <div className="dashboard-action-row" key={item._id}>
+                        <div className="dashboard-row-main"><strong>{equipmentName(item.equipmentId)}</strong><span>{customerName(item.customerId)}</span><small>{dateLabel(item.startDate)} to {dateLabel(item.endDate)}</small></div>
+                        <div className="dashboard-button-group"><button className="approve-button" onClick={() => handleReservationDecision(item._id, "Approved")}>Approve</button><button className="reject-button" onClick={() => handleReservationDecision(item._id, "Rejected")}>Reject</button></div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="content-card dashboard-panel">
+                    <div className="card-heading"><h3>Open Damage Reports</h3><button className="text-link" onClick={() => setActivePage("Damage Reports")}>View all</button></div>
+                    {openDamageReports.length === 0 ? <p className="empty-message">No open damage reports.</p> : openDamageReports.slice(0, 5).map(report => (
+                      <div className="dashboard-action-row" key={report.id}>
+                        <div className="dashboard-row-main"><strong>{report.item}</strong><span>{report.description || "No description provided"}</span><small>{dateLabel(report.reportDate)} · {report.status || "Pending"}</small></div>
                       </div>
                     ))}
                   </div>
@@ -662,7 +797,49 @@ async function handleDeleteDamageReport(id) {
               <PageTitle
                 title="Equipment Management"
                 subtitle="Manage the items available for rent."
+                action={
+                  <button className="add-button" type="button" onClick={() => setShowEquipmentForm(value => !value)}>
+                    <Plus size={17} /> Add equipment
+                  </button>
+                }
               />
+
+              {showEquipmentForm && (
+                <form className="equipment-form" onSubmit={handleAddEquipment}>
+                  <div className="form-heading">
+                    <h3>Add new equipment</h3>
+                    <button type="button" aria-label="Close form" onClick={() => setShowEquipmentForm(false)}><X size={17} /></button>
+                  </div>
+
+                  <label className="equipment-image-field">Image
+                    <input type="file" accept="image/*" onChange={handleEquipmentImageChange} required={!equipmentImage} />
+                    <span className="equipment-image-help">Choose an image (PNG, JPG, or WEBP, max 5 MB)</span>
+                    {equipmentImage && <img className="equipment-image-preview" src={equipmentImage} alt="Equipment preview" />}
+                  </label>
+
+                  <label>Equipment
+                    <input required placeholder="Enter equipment name" value={equipmentForm.equipmentName} onChange={event => setEquipmentForm(previous => ({ ...previous, equipmentName: event.target.value }))} />
+                  </label>
+
+                  <label>Category
+                    <select value={equipmentForm.category} onChange={event => setEquipmentForm(previous => ({ ...previous, category: event.target.value }))}>
+                      <option>Camera</option>
+                      <option>Drone</option>
+                      <option>Accessories</option>
+                      <option>Audio</option>
+                      <option>Other</option>
+                    </select>
+                  </label>
+
+                  <label>Price per day (₱)
+                    <input required type="number" min="0.01" step="0.01" placeholder="Enter daily rental price" value={equipmentForm.pricePerDay} onChange={event => setEquipmentForm(previous => ({ ...previous, pricePerDay: event.target.value }))} />
+                  </label>
+
+                  <button className="add-button" type="submit" disabled={savingEquipment}>
+                    {savingEquipment ? "Saving..." : "Save equipment"}
+                  </button>
+                </form>
+              )}
 
               <div className="content-card">
                 <div className="card-heading"><h3>Equipment list</h3><span>{equipment.length} items</span></div>
@@ -684,7 +861,7 @@ async function handleDeleteDamageReport(id) {
                         <tr><td colSpan="5">No equipment added yet.</td></tr>
                       ) : equipment.map(item => (
                         <tr key={item._id}>
-                        <td><strong>{item.equipmentName}</strong></td>
+                        <td className="equipment-table-item">{item.image && <img src={item.image} alt={item.equipmentName} />}<strong>{item.equipmentName}</strong></td>
                         <td>{item.category}</td>
                         <td>₱{Number(item.pricePerDay).toLocaleString()}</td>
 
@@ -729,7 +906,7 @@ async function handleDeleteDamageReport(id) {
                   <div className="empty-message">No reservation requests yet.</div>
                 ) : (
                   <div className="table-scroll">
-                    <table>
+                    <table className="reservation-table">
                       <thead>
                         <tr>
                           <th>CUSTOMER</th>
@@ -738,43 +915,45 @@ async function handleDeleteDamageReport(id) {
                           <th>END DATE</th>
                           <th>TOTAL PRICE</th>
                           <th>STATUS</th>
-                          <th>OWNER</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {reservations.map(item => (
-                          <tr key={item._id}>
-                            <td>
-                              <strong>
-                                {item.customerId
-                                  ? `${item.customerId.firstName || ""} ${item.customerId.lastName || ""}`.trim()
-                                  : "Unknown customer"}
-                              </strong>
-                            </td>
-                            <td>{item.equipmentId?.equipmentName || "Unknown equipment"}</td>
-                            <td>{new Date(item.startDate).toLocaleDateString()}</td>
-                            <td>{new Date(item.endDate).toLocaleDateString()}</td>
-                            <td>₱{Number(item.totalPrice).toLocaleString()}</td>
-                            <td>
-                              <span className={`status ${
-                                item.status === "Approved"
-                                  ? "available"
-                                  : item.status === "Pending"
-                                    ? "pending-status"
-                                    : "unavailable"
-                              }`}>
-                                {item.status}
-                              </span>
-                            </td>
-                            <td>
-                              <strong>
-                                {item.equipmentId?.ownerId
-                                  ? `${item.equipmentId.ownerId.firstName || ""} ${item.equipmentId.ownerId.lastName || ""}`.trim() || "Unknown owner"
-                                  : "Unknown owner"}
-                              </strong>
-                            </td>
-                          </tr>
-                        ))}
+                        {reservations.map(item => {
+                          const rawStatus = String(item.status || "Pending").toLowerCase();
+                          const statusLabel =
+                            rawStatus === "pending" ? "Pending Approval" :
+                            rawStatus === "active" || rawStatus === "check-in" || rawStatus === "checked in" ? "Checked In" :
+                            rawStatus === "returned" ? "Returned" :
+                            rawStatus === "approved" ? "Approved" :
+                            rawStatus === "rejected" ? "Rejected" :
+                            item.status || "Pending Approval";
+                          const statusClass =
+                            statusLabel === "Pending Approval" ? "pending-status" :
+                            statusLabel === "Rejected" ? "unavailable" :
+                            statusLabel === "Returned" || statusLabel === "Checked In" || statusLabel === "Approved" ? "available" :
+                            "pending-status";
+
+                          return (
+                            <tr key={item._id}>
+                              <td>
+                                <strong>
+                                  {item.customerId
+                                    ? `${item.customerId.firstName || ""} ${item.customerId.lastName || ""}`.trim()
+                                    : "Unknown customer"}
+                                </strong>
+                              </td>
+                              <td>{item.equipmentId?.equipmentName || "Unknown equipment"}</td>
+                              <td>{item.startDate ? new Date(item.startDate).toLocaleDateString() : "Not set"}</td>
+                              <td>{item.endDate ? new Date(item.endDate).toLocaleDateString() : "Not set"}</td>
+                              <td>₱{Number(item.totalPrice || 0).toLocaleString()}</td>
+                              <td>
+                                <span className={`status ${statusClass}`}>
+                                  {statusLabel}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -783,11 +962,11 @@ async function handleDeleteDamageReport(id) {
             </section>
           )}
 
-          {activePage === "Rental Log" && (
+          {activePage === "Active Rentals" && (
             <section>
               <PageTitle
-                title="Rental Log"
-                subtitle="View customer check-outs and returns. Customers manage their own rental requests."
+                title="Active Rentals"
+                subtitle="Manage current rentals, pickups, and returns."
               />
               <div className="content-card">
                 <div className="card-heading"><h3>Current rentals</h3><span>{rentals.length} records</span></div>
@@ -990,12 +1169,12 @@ async function handleDeleteDamageReport(id) {
   );
 }
 
-function SummaryCard({icon,label,value,onClick}) {
+function SummaryCard({icon,label,value}) {
   return (
-    <button type="button" className="summary-card" onClick={onClick} style={{ cursor: "pointer", textAlign: "left" }}>
+    <div className="summary-card">
       <div className="summary-icon">{icon}</div>
       <div><span>{label}</span><strong>{value}</strong></div>
-    </button>
+    </div>
   );
 }
 
@@ -1138,7 +1317,7 @@ function RentalList({rentals,markReturned}) {
             <tr key={r.id}>
               <td>{r.name}</td><td>{r.item}</td>
               <td><span className={`status ${r.status==="Pending"?"pending-status":"available"}`}>{r.status}</span></td>
-              <td>{r.status==="Check-in" && <button className="return-button" onClick={()=>markReturned(r.id)}>Check in</button>}</td>
+              <td>{["Check-in", "Overdue"].includes(r.status) && <button className="return-button" onClick={()=>markReturned(r.id)}>Mark as returned</button>}</td>
             </tr>
           ))}
         </tbody>
