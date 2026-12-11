@@ -5,15 +5,30 @@ import Reservation from "../models/Reservation.js";
 // Get all rentals
 export const getRentals = async (req, res) => {
   try {
-    const rentals = await Rental.find()
+    const userId = req.user?._id || req.user?.id;
+    let filter = {};
+
+    if (req.user?.role === "Customer") {
+      const ownerEquipment = await Equipment.find({ ownerId: userId }).select("_id");
+      filter = {
+        equipmentId: { $in: ownerEquipment.map((item) => item._id) }
+      };
+    } else if (req.user?.role !== "Admin") {
+      return res.status(403).json({
+        message: "You are not authorized to view rentals."
+      });
+    }
+
+    const rentals = await Rental.find(filter)
       .populate({
         path: "equipmentId",
+        select: "equipmentName ownerId",
         populate: {
           path: "ownerId",
           select: "firstName lastName"
         }
       })
-      .populate("customerId", "firstName lastName");
+      .populate("customerId", "firstName lastName email");
 
     res.status(200).json(rentals);
   } catch (error) {
@@ -24,6 +39,13 @@ export const getRentals = async (req, res) => {
 // Get rentals for a specific customer
 export const getCustomerRentals = async (req, res) => {
   try {
+    const userId = req.user?._id || req.user?.id;
+    if (String(userId) !== String(req.params.customerId)) {
+      return res.status(403).json({
+        message: "You can only view your own rentals."
+      });
+    }
+
     const rentals = await Rental.find({
       customerId: req.params.customerId
     })
@@ -41,6 +63,8 @@ export const getCustomerRentals = async (req, res) => {
 export const createRental = async (req, res) => {
   let equipmentId = null;
   let stockDeducted = false;
+  let reservationClaimed = false;
+  let reservationId = null;
 
   try {
     let rentalData;
@@ -55,6 +79,21 @@ export const createRental = async (req, res) => {
       if (!reservation) {
         return res.status(400).json({
           message: "Reservation is not approved or does not exist."
+        });
+      }
+
+      const userId = req.user?._id || req.user?.id;
+      const isAdmin = req.user?.role === "Admin";
+      const isEquipmentOwner = isAdmin
+        ? true
+        : Boolean(await Equipment.exists({
+            _id: reservation.equipmentId,
+            ownerId: userId
+          }));
+
+      if (!isAdmin && !isEquipmentOwner) {
+        return res.status(403).json({
+          message: "Only an admin or the equipment owner can check out this reservation."
         });
       }
 
@@ -76,11 +115,28 @@ export const createRental = async (req, res) => {
       const startDate = new Date(reservation.startDate);
       startDate.setHours(0, 0, 0, 0);
 
-      if (startDate > today) {
+      const endDate = new Date(reservation.endDate);
+      endDate.setHours(0, 0, 0, 0);
+
+      if (startDate > today || endDate < today) {
         return res.status(400).json({
-          message: "This reservation is not scheduled to start yet."
+          message: "This reservation is not eligible for checkout today."
         });
       }
+
+      const claimedReservation = await Reservation.findOneAndUpdate(
+        { _id: reservation._id, status: "Approved" },
+        { $set: { status: "Checked In" } },
+        { new: true, runValidators: true }
+      );
+
+      if (!claimedReservation) {
+        return res.status(409).json({
+          message: "This reservation is no longer available for checkout."
+        });
+      }
+      reservationClaimed = true;
+      reservationId = reservation._id;
 
       equipmentId = reservation.equipmentId;
 
@@ -97,6 +153,12 @@ export const createRental = async (req, res) => {
       };
     } else {
       // Manual rental created by Admin
+      if (req.user?.role !== "Admin") {
+        return res.status(403).json({
+          message: "Only admins can create manual rentals."
+        });
+      }
+
       equipmentId = req.body.equipmentId;
 
       rentalData = {
@@ -135,9 +197,7 @@ export const createRental = async (req, res) => {
     );
 
     if (!equipment) {
-      return res.status(400).json({
-        message: "Equipment is unavailable or out of stock."
-      });
+      throw new Error("Equipment is unavailable or out of stock.");
     }
 
     stockDeducted = true;
@@ -152,14 +212,6 @@ export const createRental = async (req, res) => {
 
     // Create the rental
     const rental = await Rental.create(rentalData);
-
-    // Mark the reservation as checked out
-    if (req.body.reservationId) {
-      await Reservation.findByIdAndUpdate(
-        req.body.reservationId,
-        { status: "Checked In" }
-      );
-    }
 
     return res.status(201).json({
       message: "Rental created successfully.",
@@ -181,6 +233,13 @@ export const createRental = async (req, res) => {
       }
     }
 
+    if (reservationClaimed && reservationId) {
+      await Reservation.findOneAndUpdate(
+        { _id: reservationId, status: "Checked In" },
+        { $set: { status: "Approved" } }
+      );
+    }
+
     return res.status(400).json({
       message: error.message
     });
@@ -190,33 +249,42 @@ export const createRental = async (req, res) => {
 // Renter requests to return equipment early
 export const requestEarlyReturn = async (req, res) => {
   try {
-    const rental = await Rental.findById(req.params.id);
+    const customerId = req.user?._id || req.user?.id;
+
+    if (!customerId) {
+      return res.status(401).json({
+        message: "Please log in first."
+      });
+    }
+
+    const rental = await Rental.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        customerId,
+        status: "Active",
+        dueDate: { $gt: new Date() },
+        returnRequested: { $ne: true }
+      },
+      {
+        $set: { returnRequested: true }
+      },
+      {
+        new: true,
+        runValidators: true
+      }
+    );
 
     if (!rental) {
-      return res.status(404).json({
-        message: "Rental not found."
-      });
-    }
-
-    if (!["Active", "Overdue"].includes(rental.status)) {
       return res.status(400).json({
-        message: "Only active rentals can request an early return."
+        message: "Rental is not eligible for early return or a request already exists."
       });
     }
-
-    if (rental.returnRequested) {
-      return res.status(400).json({
-        message: "A return request has already been submitted."
-      });
-    }
-
-    rental.returnRequested = true;
-    await rental.save();
 
     return res.status(200).json({
-      message: "Early return request submitted.",
+      message: "Early return request submitted successfully.",
       rental
     });
+
   } catch (error) {
     return res.status(500).json({
       message: error.message
@@ -227,6 +295,12 @@ export const requestEarlyReturn = async (req, res) => {
 // Update rental or mark as returned
 export const updateRental = async (req, res) => {
   try {
+    if (req.body.status !== "Returned") {
+      return res.status(400).json({
+        message: "Only physical return confirmation is supported."
+      });
+    }
+
     const existingRental = await Rental.findById(req.params.id);
 
     if (!existingRental) {
@@ -235,67 +309,99 @@ export const updateRental = async (req, res) => {
       });
     }
 
-    if (
-      existingRental.status === "Returned" &&
-      req.body.status &&
-      req.body.status !== "Returned"
-    ) {
-      return res.status(400).json({
-        message: "A returned rental cannot be reactivated."
+    if (existingRental.status === "Returned") {
+      return res.status(409).json({
+        message: "This rental has already been returned."
       });
     }
 
-    if (req.body.status === "Returned") {
-      if (existingRental.status === "Returned") {
-        return res.status(200).json(existingRental);
-      }
+    const userId = req.user?._id || req.user?.id;
+    const isAdmin = req.user?.role === "Admin";
+    const isEquipmentOwner = userId
+      ? await Equipment.exists({
+          _id: existingRental.equipmentId,
+          ownerId: userId
+        })
+      : false;
 
-      const rental = await Rental.findOneAndUpdate(
-        {
-          _id: req.params.id,
-          status: { $in: ["Active", "Overdue"] }
-        },
-        {
-          $set: {
-            ...req.body,
-            status: "Returned"
-          }
-        },
-        { new: true, runValidators: true }
-      );
-
-      if (!rental) {
-        return res.status(404).json({
-          message: "Rental not found or already returned."
-        });
-      }
-
-      // Restore equipment quantity
-      const equipment = await Equipment.findByIdAndUpdate(
-        rental.equipmentId,
-        { $inc: { availableQuantity: 1 } },
-        { new: true }
-      );
-
-      if (equipment) {
-        await Equipment.findByIdAndUpdate(equipment._id, {
-          status: "Available"
-        });
-      }
-
-      return res.status(200).json({
-        message: "Rental returned and equipment quantity restored.",
-        rental
+    if (!isAdmin && !isEquipmentOwner) {
+      return res.status(403).json({
+        message: "Only an admin or the equipment owner can confirm a return."
       });
     }
 
-    const rental = await Rental.findByIdAndUpdate(
-      req.params.id,
-      req.body,
+    const rental = await Rental.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        status: { $in: ["Active", "Overdue"] }
+      },
+      {
+        $set: {
+          status: "Returned",
+          actualReturnDate: new Date(),
+          returnRequested: false
+        }
+      },
       { new: true, runValidators: true }
     );
 
-    return res.status(200).json(rental);
+    if (!rental) {
+      return res.status(409).json({
+        message: "Rental not found or already returned."
+      });
+    }
+
+    let stockRestored = false;
+    try {
+      const equipment = await Equipment.findByIdAndUpdate(
+        rental.equipmentId,
+        {
+          $inc: { availableQuantity: 1 },
+          $set: { status: "Available" }
+        },
+        { new: true }
+      );
+
+      if (!equipment) {
+        throw new Error("The associated equipment could not be found.");
+      }
+      stockRestored = true;
+
+      if (rental.reservationId) {
+        const reservation = await Reservation.findByIdAndUpdate(
+          rental.reservationId,
+          { $set: { status: "Completed" } },
+          { new: true, runValidators: true }
+        );
+
+        if (!reservation) {
+          throw new Error("The associated reservation could not be found.");
+        }
+      }
+    } catch (error) {
+      if (stockRestored) {
+        await Equipment.findByIdAndUpdate(rental.equipmentId, {
+          $inc: { availableQuantity: -1 }
+        });
+      }
+
+      await Rental.findOneAndUpdate(
+        { _id: rental._id, status: "Returned" },
+        {
+          $set: {
+            status: existingRental.status,
+            actualReturnDate: existingRental.actualReturnDate,
+            returnRequested: existingRental.returnRequested
+          }
+        }
+      );
+      throw error;
+    }
+
+    return res.status(200).json({
+      message: "Rental returned and equipment quantity restored.",
+      rental
+    });
   } catch (error) {
     return res.status(400).json({
       message: error.message
@@ -306,6 +412,12 @@ export const updateRental = async (req, res) => {
 // Delete rental
 export const deleteRental = async (req, res) => {
   try {
+    if (req.user?.role !== "Admin") {
+      return res.status(403).json({
+        message: "Only admins can delete rentals."
+      });
+    }
+
     const rental = await Rental.findById(req.params.id);
 
     if (!rental) {

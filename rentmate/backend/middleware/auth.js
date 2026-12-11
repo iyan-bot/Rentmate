@@ -30,6 +30,10 @@ export const requireCustomer = (req, res, next) => {
   });
 };
 
+export const requireAuthenticated = (req, res, next) => {
+  authenticate(req, res, next);
+};
+
 export const requireAdmin = (req, res, next) => {
   authenticate(req, res, () => {
     if (req.user.role !== "Admin") {

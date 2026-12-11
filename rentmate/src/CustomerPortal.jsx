@@ -30,6 +30,7 @@ export default function CustomerPortal({ user, onLogout }) {
   const [checkoutError, setCheckoutError] = useState("");
   const [rentalHistory, setRentalHistory] = useState([]);
   const [activeRentals, setActiveRentals] = useState([]);
+  const [rentalLoadError, setRentalLoadError] = useState("");
   const [ownerRentals, setOwnerRentals] = useState([]);
   const [currentPage, setCurrentPage] = useState("dashboard");
   const [damageReports, setDamageReports] = useState([]);
@@ -48,7 +49,7 @@ export default function CustomerPortal({ user, onLogout }) {
 
   const [newEquipment, setNewEquipment] = useState({
     equipmentName: "",
-    category: "",
+    category: "Camera",
     description: "",
     pricePerDay: "",
     quantity: "",
@@ -263,11 +264,22 @@ async function loadOwnerRentals() {
 }
 
 async function reloadCustomerRentals() {
-  const response = await fetch(`${API_URL}/rentals/customer/${customerId}`);
-  if (!response.ok) return;
-  const data = await response.json();
-  setRentalHistory(data.filter((rental) => rental.status === "Returned"));
-  setActiveRentals(data.filter((rental) => ["Active", "Overdue"].includes(rental.status)));
+  try {
+    const token = localStorage.getItem("rentmateToken");
+    const response = await fetch(`${API_URL}/rentals/customer/${customerId}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!response.ok) throw new Error("Unable to load customer rentals.");
+    const data = await response.json();
+    setRentalHistory(data.filter((rental) => rental.status === "Returned"));
+    setActiveRentals(data.filter((rental) => ["Active", "Overdue"].includes(rental.status)));
+    setRentalLoadError("");
+  } catch (error) {
+    console.error("Rental loading error:", error);
+    setRentalLoadError(error.message || "Unable to load your rentals.");
+  } finally {
+    setLoadingRentalHistory(false);
+  }
 }
 
 async function handleRequestEarlyReturn(rentalId) {
@@ -328,7 +340,7 @@ async function handleOwnerReservationDecision(reservationId, status) {
   try {
     setProcessingReservationId(reservationId);
 
-    const response = await fetch(`${API_URL}/reservations/${reservationId}`, {
+    const response = await fetch(`${API_URL}/reservations/${reservationId}/decision`, {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",
@@ -390,73 +402,19 @@ async function handleOwnerReservationDecision(reservationId, status) {
 
   // Initial loading and automatic refresh
   useEffect(() => {
-    loadEquipment();
-    loadReservations();
-    loadOwnerReservations();
-    loadOwnerRentals();
-
-    const handleFocus = () => {
+    const refreshData = () => {
       loadEquipment();
       loadReservations();
       loadOwnerReservations();
-    loadOwnerRentals();
+      loadOwnerRentals();
+      reloadCustomerRentals();
     };
-
-    window.addEventListener("focus", handleFocus);
-
-    const refreshInterval = setInterval(() => {
-      loadEquipment();
-      loadReservations();
-      loadOwnerReservations();
-    loadOwnerRentals();
-    }, 30000);
-
+    refreshData();
+    window.addEventListener("focus", refreshData);
+    const refreshInterval = setInterval(refreshData, 30000);
     return () => {
-      window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("focus", refreshData);
       clearInterval(refreshInterval);
-    };
-  }, [customerId]);
-
-  // Load customer's rentals
-  useEffect(() => {
-    let isMounted = true;
-
-    async function fetchRentalHistory() {
-      try {
-        const response = await fetch(
-          `${API_URL}/rentals/customer/${customerId}`
-        );
-
-        if (!response.ok) {
-          throw new Error("Unable to load rental history.");
-        }
-
-        const data = await response.json();
-
-        if (isMounted) {
-          setRentalHistory(
-            data.filter((rental) => rental.status === "Returned")
-          );
-
-          setActiveRentals(
-            data.filter((rental) =>
-              ["Active", "Overdue"].includes(rental.status)
-            )
-          );
-        }
-      } catch (error) {
-        console.error("Rental history error:", error);
-      } finally {
-        if (isMounted) {
-          setLoadingRentalHistory(false);
-        }
-      }
-    }
-
-    fetchRentalHistory();
-
-    return () => {
-      isMounted = false;
     };
   }, [customerId]);
 
@@ -542,6 +500,10 @@ async function handleOwnerReservationDecision(reservationId, status) {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
+      if (response.status === 409) {
+        await loadEquipment();
+        setSelected(null);
+      }
       throw new Error(data.message || "Reservation failed.");
     }
 
@@ -654,7 +616,7 @@ async function handleOwnerReservationDecision(reservationId, status) {
 
       setNewEquipment({
         equipmentName: "",
-        category: "",
+        category: "Camera",
         description: "",
         pricePerDay: "",
         quantity: "",
@@ -707,14 +669,9 @@ async function handleOwnerReservationDecision(reservationId, status) {
     };
   }, [customerId]);
 
-  const categoryOptions = ["All", "Cameras", "Lenses", "Lighting", "Accessories", "Other"];
+  const categoryOptions = ["All", "Camera", "Drone", "Lenses", "Lighting", "Accessories", "Audio", "Other"];
   const getEquipmentCategory = (item) => {
-    const category = String(item.category || "").toLowerCase();
-    if (category.includes("camera")) return "Cameras";
-    if (category.includes("lens")) return "Lenses";
-    if (category.includes("light")) return "Lighting";
-    if (category.includes("accessor")) return "Accessories";
-    return "Other";
+    return categoryOptions.includes(item.category) ? item.category : "";
   };
 
   const filteredEquipment = equipment
@@ -818,6 +775,20 @@ async function handleOwnerReservationDecision(reservationId, status) {
         {/* Available Equipment */}
         {currentPage === "dashboard" && (
           <section className="customer-section">
+            <div className="customer-marketplace-hero">
+              <div>
+                <span>THE RENTMATE COLLECTION</span>
+                <h1>Great equipment. Endless possibilities.</h1>
+                <p>Explore equipment for your next creative project.</p>
+              </div>
+              {equipment[0]?.image && (
+                <img
+                  src={equipment[0].image}
+                  alt={equipment[0].equipmentName || "Available rental equipment"}
+                />
+              )}
+            </div>
+
             <div className="customer-section-heading">
               <div>
                 <h2>Available Equipment</h2>
@@ -979,7 +950,7 @@ async function handleOwnerReservationDecision(reservationId, status) {
 
               <label>
                 Category
-                <input
+                <select
                   value={newEquipment.category}
                   onChange={(e) =>
                     setNewEquipment({
@@ -988,7 +959,11 @@ async function handleOwnerReservationDecision(reservationId, status) {
                     })
                   }
                   required
-                />
+                >
+                  {categoryOptions.filter(category => category !== "All").map(category => (
+                    <option key={category} value={category}>{category}</option>
+                  ))}
+                </select>
               </label>
 
               <label>
@@ -1294,34 +1269,52 @@ async function handleOwnerReservationDecision(reservationId, status) {
               <p>You haven't submitted any reservations yet.</p>
             ) : (
               <div className="customer-reservations">
-                {reservations.map((item) => (
-                  <article
-                    className="customer-reservation-card"
-                    key={item._id}
-                  >
-                    <div>
-                      <h3>
-                        {item.equipmentId?.equipmentName || "Equipment"}
-                      </h3>
+                {reservations.map((item) => {
+                  const rental = activeRentals.find(
+                    (rental) =>
+                      String(rental.reservationId?._id || rental.reservationId) ===
+                      String(item._id)
+                  );
 
-                      <p>
-                        Start: {new Date(item.startDate).toLocaleDateString()}
-                      </p>
+                  const canReturnEarly =
+                    rental &&
+                    rental.status === "Active" &&
+                    new Date(rental.dueDate) > new Date();
 
-                      <p>
-                        End: {new Date(item.endDate).toLocaleDateString()}
-                      </p>
+                  return (
+                    <article
+                      className="customer-reservation-card"
+                      key={item._id}
+                    >
+                      <div>
+                        <h3>
+                          {item.equipmentId?.equipmentName || "Equipment"}
+                        </h3>
 
-                      <strong>
-                        Total: ₱{Number(item.totalPrice).toLocaleString()}
-                      </strong>
-                    </div>
+                        <p>
+                          Start: {new Date(item.startDate).toLocaleDateString()}
+                        </p>
 
-                    <div className="customer-reservation-actions">
+                        <p>
+                          End: {new Date(item.endDate).toLocaleDateString()}
+                        </p>
+
+                        <strong>
+                          Total: ₱{Number(item.totalPrice).toLocaleString()}
+                        </strong>
+                      </div>
+
+                      <div className="customer-reservation-actions">
                       <span
-                        className={`reservation-status ${item.status?.toLowerCase()}`}
+                        className={`reservation-status ${
+                          rental?.returnRequested
+                            ? "return-requested"
+                            : item.status?.toLowerCase().replace(/\s+/g, "-")
+                        }`}
                       >
-                        {item.status}
+                        {rental?.returnRequested
+                          ? "Return Requested"
+                          : item.status}
                       </span>
 
                       {item.status === "Pending" && (
@@ -1332,9 +1325,31 @@ async function handleOwnerReservationDecision(reservationId, status) {
                           Cancel Reservation
                         </button>
                       )}
+
+                      {item.status === "Checked In" && rental && (
+                        <>
+                          {rental.returnRequested ? (
+                            <p className="return-request-message">
+                              Waiting for admin to confirm your return.
+                            </p>
+                          ) : canReturnEarly ? (
+                            <button
+                              type="button"
+                              className="customer-return-btn"
+                              disabled={processingReservationId === rental._id}
+                              onClick={() => handleRequestEarlyReturn(rental._id)}
+                            >
+                              {processingReservationId === rental._id
+                                ? "Submitting..."
+                                : "Return Early"}
+                            </button>
+                          ) : null}
+                        </>
+                      )}
                     </div>
-                  </article>
-                ))}
+                    </article>
+                  );
+                })}
               </div>
             )}
           </section>
@@ -1352,25 +1367,33 @@ async function handleOwnerReservationDecision(reservationId, status) {
             </div>
 
             <h3>Active Rentals</h3>
-            {activeRentals.length === 0 ? (
-              <p>You have no active rentals.</p>
+            {!loadingRentalHistory && rentalLoadError && (
+              <p role="alert">Unable to refresh your rentals: {rentalLoadError}</p>
+            )}
+            {loadingRentalHistory ? (
+              <p>Loading rentals...</p>
+            ) : activeRentals.length === 0 ? (
+              rentalLoadError ? null : <p>You have no active rentals.</p>
             ) : (
               <div className="customer-reservations">
                 {activeRentals.map((rental) => (
                   <article className="customer-reservation-card" key={rental._id}>
                     <div>
                       <h3>{rental.equipmentId?.equipmentName || "Equipment"}</h3>
+                      <p>Checkout date: {rental.checkOutDate ? new Date(rental.checkOutDate).toLocaleDateString() : "Not recorded"}</p>
                       <p>Due date: {rental.dueDate ? new Date(rental.dueDate).toLocaleDateString() : "Not recorded"}</p>
+                      <p>Rental duration: {Number(rental.rentalDays || 0)} day(s)</p>
+                      <strong>Total: ₱{Number(rental.totalAmount || 0).toLocaleString()}</strong>
                       <p>Status: {rental.status}</p>
                     </div>
                     <div className="customer-reservation-actions">
                       {rental.returnRequested ? (
                         <span className="reservation-status pending">Return Requested</span>
-                      ) : (
-                        <button disabled={processingReservationId === rental._id} onClick={() => handleRequestEarlyReturn(rental._id)}>
+                      ) : rental.status === "Active" && new Date(rental.dueDate) > new Date() ? (
+                        <button className="customer-return-btn" disabled={processingReservationId === rental._id} onClick={() => handleRequestEarlyReturn(rental._id)}>
                           {processingReservationId === rental._id ? "Submitting..." : "Request Early Return"}
                         </button>
-                      )}
+                      ) : null}
                     </div>
                   </article>
                 ))}
@@ -1381,7 +1404,7 @@ async function handleOwnerReservationDecision(reservationId, status) {
             {loadingRentalHistory ? (
               <p>Loading rental history...</p>
             ) : rentalHistory.length === 0 ? (
-              <p>You don't have any completed rentals yet.</p>
+              rentalLoadError ? null : <p>You don't have any completed rentals yet.</p>
             ) : (
               <div className="customer-reservations">
                 {rentalHistory.map((rental) => (

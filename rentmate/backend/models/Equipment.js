@@ -11,8 +11,20 @@ const equipmentSchema = new mongoose.Schema(
     category: { type: String, required: true },
     description: { type: String, default: "" },
     pricePerDay: { type: Number, required: true, min: 0 },
-    quantity: { type: Number, required: true, min: 0, default: 1 },
-    availableQuantity: { type: Number, required: true, min: 0, default: 1 },
+    quantity: {
+      type: Number,
+      required: true,
+      min: 1,
+      default: 1,
+      validate: Number.isInteger
+    },
+    availableQuantity: {
+      type: Number,
+      required: true,
+      min: 0,
+      default: 1,
+      validate: Number.isInteger
+    },
     image: { type: String, default: "" },
     condition: {
       type: String,

@@ -109,3 +109,107 @@
   padding: 4px 0 0;
   text-align: left;
 }
+
+.login-page {
+  background: #f2f0e9;
+}
+
+.login-card {
+  max-width: 440px;
+  padding: 36px;
+  border-color: #e0e4dc;
+  border-radius: 10px;
+  box-shadow: 0 5px 20px rgba(48, 53, 46, 0.06);
+}
+
+.login-brand {
+  color: #30352e;
+}
+
+.login-brand span {
+  color: #829477;
+}
+
+.login-card h1 {
+  color: #30352e;
+  letter-spacing: -0.025em;
+}
+
+.login-subtitle,
+.login-footer {
+  color: #7c8178;
+}
+
+.login-form label {
+  color: #596157;
+}
+
+.login-form input {
+  border-color: #e0e4dc;
+  border-radius: 8px;
+  color: #30352e;
+}
+
+.login-form input:focus {
+  border-color: #829477;
+  box-shadow: 0 0 0 3px rgba(130, 148, 119, 0.16);
+}
+
+.password-field button,
+.login-link {
+  color: #62765a;
+}
+
+.login-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.login-link:hover {
+  color: #41513b;
+  text-decoration: underline;
+}
+
+.login-link:focus-visible {
+  outline: 2px solid #829477;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.login-submit {
+  border-radius: 8px;
+  background: #52654b;
+}
+
+.login-submit:hover {
+  background: #41513b;
+}
+
+.login-error {
+  border: 1px solid #efd0c9;
+  background: #fbefec;
+  color: #9e5147;
+}
+
+.login-success {
+  border: 1px solid #d5e0d0;
+  border-radius: 6px;
+  background: #eef4ea;
+  color: #52654b;
+  padding: 10px;
+  font-size: 11px;
+}
+
+@media (max-width: 480px) {
+  .login-page {
+    padding: 16px;
+  }
+
+  .login-card {
+    padding: 28px 22px;
+  }
+}

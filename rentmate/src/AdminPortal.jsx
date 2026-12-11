@@ -1,12 +1,14 @@
-import { useState, useEffect } from "react";
+import { lazy, Suspense, useState, useEffect } from "react";
 import {
   Camera, LayoutDashboard, Package, CalendarDays, ClipboardList,
   AlertTriangle, Bell, ChevronDown, ChevronLeft, ChevronRight,
-  Upload, Search, Check, Clock, Plus, X, Menu, Image
+  Upload, Search, Check, Clock, Plus, X, Menu, Image, Eye, BarChart3
 } from "lucide-react";
 import "./styles/admin-portal.css";
+const ReportsAnalytics = lazy(() => import("./ReportsAnalytics"));
 
 const API_URL = "http://localhost:5000/api";
+const EQUIPMENT_CATEGORIES = ["Camera", "Drone", "Lenses", "Lighting", "Accessories", "Audio", "Other"];
 
 function getAuthHeaders(json = true) {
   const token = localStorage.getItem("rentmateToken");
@@ -24,6 +26,17 @@ async function createEquipment(equipment) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.message || "Failed to add equipment");
+  return data;
+}
+
+async function updateEquipment(id, updates) {
+  const response = await fetch(`${API_URL}/equipment/${id}`, {
+    method: "PUT",
+    headers: getAuthHeaders(),
+    body: JSON.stringify(updates)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.message || "Failed to update equipment");
   return data;
 }
 
@@ -54,7 +67,7 @@ async function fetchUsers() {
 async function createRental(rental) {
   const response = await fetch(`${API_URL}/rentals`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: getAuthHeaders(),
     body: JSON.stringify(rental)
   });
   if (!response.ok) {
@@ -65,27 +78,46 @@ async function createRental(rental) {
 }
 
 async function fetchRentals() {
-  const response = await fetch(`${API_URL}/rentals`);
+  const response = await fetch(`${API_URL}/rentals`, {
+    headers: getAuthHeaders(false)
+  });
   if (!response.ok) throw new Error("Failed to fetch rentals");
   return response.json();
 }
 
 async function fetchReservations() {
-  const response = await fetch(`${API_URL}/reservations`);
-  if (!response.ok) throw new Error("Failed to fetch reservations");
+  const response = await fetch(`${API_URL}/reservations`, {
+    headers: getAuthHeaders(false)
+  });
+
+  if (!response.ok) {
+    throw new Error("Failed to fetch reservations");
+  }
+
   return response.json();
 }
 
 async function updateReservation(id, updates) {
-  const response = await fetch(`${API_URL}/reservations/${id}`, {
+  const isDecision = ["Approved", "Rejected"].includes(
+    updates.status
+  );
+
+  const endpoint = isDecision
+    ? `${API_URL}/reservations/${id}/decision`
+    : `${API_URL}/reservations/${id}`;
+
+  const response = await fetch(endpoint, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
+    headers: getAuthHeaders(),
     body: JSON.stringify(updates)
   });
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(error.message || "Failed to update reservation");
+
+    throw new Error(
+      error.message || "Failed to update reservation"
+    );
   }
 
   return response.json();
@@ -95,7 +127,7 @@ async function updateReservation(id, updates) {
 async function updateRental(id, updates) {
   const response = await fetch(`${API_URL}/rentals/${id}`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
+    headers: getAuthHeaders(),
     body: JSON.stringify(updates)
   });
   if (!response.ok) {
@@ -181,8 +213,28 @@ function formatRental(rental) {
     id: rental._id,
     name: customerName || "Unknown customer",
     item: equipmentName,
+    rentalStatus: rental.status,
     status: rental.status === "Active" ? "Check-in" : rental.status
   };
+}
+
+function getLinkedRental(reservation, rentalRecords) {
+  return rentalRecords.find(
+    rental =>
+      String(rental.reservationId?._id || rental.reservationId) ===
+      String(reservation._id)
+  );
+}
+
+function getReservationDisplayStatus(reservation, rental) {
+  const rentalStatus = rental?.rentalStatus || rental?.status;
+  if (
+    rental?.returnRequested &&
+    ["Active", "Overdue"].includes(rentalStatus)
+  ) {
+    return "Return Requested";
+  }
+  return reservation.status || "Pending";
 }
 
 function AdminPortal({ currentUser, onLogout }) {
@@ -190,6 +242,9 @@ function AdminPortal({ currentUser, onLogout }) {
   const [rentals, setRentals] = useState([]);
   const [rentalHistory, setRentalHistory] = useState([]);
   const [reservations, setReservations] = useState([]); 
+  const [processingActionId, setProcessingActionId] = useState("");
+  const [selectedReservationDetails, setSelectedReservationDetails] = useState(null);
+  const [selectedRentalDetails, setSelectedRentalDetails] = useState(null);
   const [loadingReservations, setLoadingReservations] = useState(true);
   const [loadingRentals, setLoadingRentals] = useState(true);
   const [customers, setCustomers] = useState([]);
@@ -204,10 +259,20 @@ function AdminPortal({ currentUser, onLogout }) {
   const [showEquipmentForm, setShowEquipmentForm] = useState(false);
   const [savingEquipment, setSavingEquipment] = useState(false);
   const [equipmentImage, setEquipmentImage] = useState("");
+  const [editingEquipment, setEditingEquipment] = useState(null);
+  const [editEquipmentImage, setEditEquipmentImage] = useState("");
+  const [savingEquipmentEdit, setSavingEquipmentEdit] = useState(false);
   const [equipmentForm, setEquipmentForm] = useState({
     equipmentName: "",
     category: "Camera",
-    pricePerDay: ""
+    pricePerDay: "",
+    quantity: "1"
+  });
+  const [editEquipmentForm, setEditEquipmentForm] = useState({
+    equipmentName: "",
+    category: "Camera",
+    pricePerDay: "",
+    quantity: "1"
   });
   const [loadingEquipment, setLoadingEquipment] = useState(true);
   const [month, setMonth] = useState(10);
@@ -325,6 +390,7 @@ useEffect(() => {
     { name: "Reservations", icon: CalendarDays },
     { name: "Active Rentals", icon: ClipboardList },
     { name: "Rental History", icon: ClipboardList },
+    { name: "Reports & Analytics", icon: BarChart3 },
     { name: "Damage Reports", icon: AlertTriangle },
   ];
 
@@ -341,7 +407,7 @@ useEffect(() => {
     }
   }
 
-  function handleEquipmentImageChange(event) {
+  function handleEquipmentImageChange(event, setImage = setEquipmentImage) {
     const file = event.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith("image/")) {
@@ -356,7 +422,7 @@ useEffect(() => {
     }
 
     const reader = new FileReader();
-    reader.onload = () => setEquipmentImage(String(reader.result || ""));
+    reader.onload = () => setImage(String(reader.result || ""));
     reader.onerror = () => alert("Unable to read this image. Please try another file.");
     reader.readAsDataURL(file);
   }
@@ -367,6 +433,11 @@ useEffect(() => {
       alert("Please choose an equipment image.");
       return;
     }
+    const quantity = Number(equipmentForm.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      alert("Quantity must be a positive whole number.");
+      return;
+    }
 
     setSavingEquipment(true);
     try {
@@ -374,12 +445,17 @@ useEffect(() => {
         equipmentName: equipmentForm.equipmentName.trim(),
         category: equipmentForm.category,
         pricePerDay: Number(equipmentForm.pricePerDay),
-        quantity: 1,
-        availableQuantity: 1,
+        quantity,
+        availableQuantity: quantity,
         image: equipmentImage
       });
       setEquipment(previous => [result.equipment, ...previous]);
-      setEquipmentForm({ equipmentName: "", category: "Camera", pricePerDay: "" });
+      setEquipmentForm({
+        equipmentName: "",
+        category: "Camera",
+        pricePerDay: "",
+        quantity: "1"
+      });
       setEquipmentImage("");
       setShowEquipmentForm(false);
       alert("Equipment added successfully.");
@@ -388,6 +464,62 @@ useEffect(() => {
       alert(error.message || "Unable to add equipment.");
     } finally {
       setSavingEquipment(false);
+    }
+  }
+
+  function startEditingEquipment(item) {
+    setEditingEquipment(item);
+    setEditEquipmentForm({
+      equipmentName: item.equipmentName || "",
+      category: item.category || "Other",
+      pricePerDay: String(item.pricePerDay ?? ""),
+      quantity: String(item.quantity ?? 1)
+    });
+    setEditEquipmentImage(item.image || "");
+    setShowEquipmentForm(false);
+  }
+
+  function cancelEditingEquipment() {
+    setEditingEquipment(null);
+    setEditEquipmentImage("");
+  }
+
+  async function handleSaveEquipmentEdit(event) {
+    event.preventDefault();
+    const quantity = Number(editEquipmentForm.quantity);
+    const pricePerDay = Number(editEquipmentForm.pricePerDay);
+
+    if (!editEquipmentForm.equipmentName.trim()) {
+      alert("Equipment name is required.");
+      return;
+    }
+    if (!Number.isFinite(pricePerDay) || pricePerDay <= 0) {
+      alert("Enter a valid daily rental price.");
+      return;
+    }
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      alert("Quantity must be a positive whole number.");
+      return;
+    }
+
+    setSavingEquipmentEdit(true);
+    try {
+      await updateEquipment(editingEquipment._id, {
+        equipmentName: editEquipmentForm.equipmentName.trim(),
+        category: editEquipmentForm.category,
+        pricePerDay,
+        quantity,
+        image: editEquipmentImage
+      });
+      const updatedEquipment = await fetchEquipment();
+      setEquipment(updatedEquipment);
+      cancelEditingEquipment();
+      alert("Equipment updated successfully.");
+    } catch (error) {
+      console.error("Update equipment error:", error);
+      alert(error.message || "Unable to update equipment.");
+    } finally {
+      setSavingEquipmentEdit(false);
     }
   }
 
@@ -452,104 +584,104 @@ useEffect(() => {
     }
   }
 
+  async function refreshAdminRecords() {
+    const [freshReservations, freshRentals, freshEquipment] = await Promise.all([
+      fetchReservations(),
+      fetchRentals(),
+      fetchEquipment()
+    ]);
+
+    setReservations(freshReservations);
+    setRentals(
+      freshRentals
+        .filter(rental => ["Active", "Overdue"].includes(rental.status))
+        .map(formatRental)
+    );
+    setRentalHistory(
+      freshRentals
+        .filter(rental => rental.status === "Returned")
+        .map(formatRental)
+    );
+    setEquipment(freshEquipment);
+  }
+
   async function markReturned(id) {
+    const rental = rentals.find(item => item.id === id);
+    const message = rental?.returnRequested
+      ? "Confirm that this equipment has been physically returned?"
+      : "Confirm that the equipment has been physically received?";
+    if (!window.confirm(message)) return;
+
     try {
+      setProcessingActionId(id);
       await updateRental(id, {
         status: "Returned",
         actualReturnDate: new Date().toISOString()
       });
-      const refreshed = await fetchRentals();
-
-        setRentals(
-          refreshed
-            .filter(rental => ["Active", "Overdue"].includes(rental.status))
-            .map(formatRental)
-        );
-
-        setRentalHistory(
-          refreshed
-            .filter(rental => rental.status === "Returned")
-            .map(formatRental)
-        );
-      const updatedEquipment = await fetchEquipment();
-      setEquipment(updatedEquipment);
+      await refreshAdminRecords();
       alert("Rental marked as returned!");
     } catch (error) {
       console.error("Return rental error:", error);
       alert(error.message || "Failed to update rental.");
+    } finally {
+      setProcessingActionId("");
     }
   }
 
   async function handleReservationDecision(id, status) {
-    const action = status === "Approved" ? "approve" : "reject";
-
-    if (!window.confirm(`Are you sure you want to ${action} this reservation?`)) {
+    if (
+      status === "Rejected" &&
+      !window.confirm("Are you sure you want to reject this reservation?")
+    ) {
       return;
     }
 
     try {
+      setProcessingActionId(id);
       await updateReservation(id, { status });
-
-      const updatedReservations = await fetchReservations();
-      setReservations(updatedReservations);
-
-      const updatedEquipment = await fetchEquipment();
-      setEquipment(updatedEquipment);
-
-      const updatedRentals = await fetchRentals();
-      setRentals(
-        updatedRentals
-          .filter(rental => ["Active", "Overdue"].includes(rental.status))
-          .map(formatRental)
-      );
-      alert(`Reservation ${action}d successfully!`);
+      await refreshAdminRecords();
+      alert(`Reservation ${status.toLowerCase()} successfully!`);
     } catch (error) {
       console.error("Reservation update error:", error);
       alert(error.message || "Unable to update reservation.");
+    } finally {
+      setProcessingActionId("");
+    }
+  }
+
+  async function handleCancelReservation(reservation) {
+    if (!window.confirm("Cancel this approved reservation?")) return;
+
+    try {
+      setProcessingActionId(reservation._id);
+      await updateReservation(reservation._id, { status: "Cancelled" });
+      await refreshAdminRecords();
+      alert("Reservation cancelled successfully.");
+    } catch (error) {
+      console.error("Reservation cancellation error:", error);
+      alert(error.message || "Unable to cancel reservation.");
+    } finally {
+      setProcessingActionId("");
     }
   }
 
   async function markPickedUp(reservation) {
-    if (!window.confirm("Mark this reservation as picked up?")) return;
-
-    const equipmentItem = reservation.equipmentId;
-    const customer = reservation.customerId;
-    if (!equipmentItem?._id || !customer?._id) {
-      alert("Reservation is missing its customer or equipment details.");
+    if (reservation.status !== "Approved") {
+      alert("Only approved reservations can be checked out.");
       return;
     }
-
-    const start = new Date(reservation.startDate);
-    const end = new Date(reservation.endDate);
-    const rentalDays = Math.max(1, Math.ceil((end - start) / (1000 * 60 * 60 * 24)));
-    const pricePerDay = Number(equipmentItem.pricePerDay || 0);
+    if (!window.confirm("Mark this reservation as picked up?")) return;
 
     try {
-      await createRental({
-        customerId: customer._id,
-        equipmentId: equipmentItem._id,
-        reservationId: reservation._id,
-        checkOutDate: start.toISOString(),
-        dueDate: end.toISOString(),
-        rentalDays,
-        pricePerDay,
-        totalAmount: Number(reservation.totalPrice ?? rentalDays * pricePerDay),
-        lateFee: 0,
-        status: "Active"
-      });
-      await updateReservation(reservation._id, { status: "Checked In" });
-
-      const [freshReservations, freshRentals, freshEquipment] = await Promise.all([
-        fetchReservations(), fetchRentals(), fetchEquipment()
-      ]);
-      setReservations(freshReservations);
-      setRentals(freshRentals.filter(r => ["Active", "Overdue"].includes(r.status)).map(formatRental));
-      setRentalHistory(freshRentals.filter(r => r.status === "Returned").map(formatRental));
-      setEquipment(freshEquipment);
+      setProcessingActionId(reservation._id);
+      await createRental({ reservationId: reservation._id });
+      await refreshAdminRecords();
       alert("Pickup recorded successfully.");
     } catch (error) {
       console.error("Pickup update error:", error);
       alert(error.message || "Unable to record pickup.");
+    } finally {
+      setProcessingActionId("");
     }
   }
 
@@ -719,6 +851,7 @@ async function handleDeleteDamageReport(id) {
             const activeRentals = rentals.filter(r => ["Check-in", "Overdue"].includes(r.status));
             const pickupsToday = reservations.filter(r => r.status === "Approved" && dateKey(r.startDate) === todayKey);
             const returnsToday = activeRentals.filter(r => dateKey(r.dueDate) === todayKey);
+            const earlyReturnRequests = activeRentals.filter(r => r.returnRequested);
             const overdueItems = activeRentals.filter(r => r.status === "Overdue" || (r.dueDate && dateKey(r.dueDate) < todayKey));
             const pendingReservations = reservations.filter(r => ["Pending", "Pending Approval"].includes(r.status));
             const openDamageReports = damageReports.filter(r => !["Resolved", "Rejected", "Closed"].includes(r.status));
@@ -731,11 +864,33 @@ async function handleDeleteDamageReport(id) {
 
             return (
               <section className="dashboard-overview">
+                <div className="dashboard-welcome-banner">
+                  <div>
+                    <span>RENTMATE WORKSPACE</span>
+                    <h2>Welcome back, Admin.</h2>
+                    <p>Here's what's happening with your rentals today.</p>
+                  </div>
+                  <div className="dashboard-welcome-date">
+                    <CalendarDays size={17} />
+                    <span>{today.toLocaleDateString(undefined, {
+                      weekday: "long",
+                      year: "numeric",
+                      month: "long",
+                      day: "numeric"
+                    })}</span>
+                  </div>
+                </div>
+
                 <div className="summary-cards">
                   <SummaryCard icon={<ClipboardList />} label="Active Rentals" value={activeRentals.length} />
                   <SummaryCard icon={<AlertTriangle />} label="Overdue Items" value={overdueItems.length} />
                   <SummaryCard icon={<CalendarDays />} label="Pending Requests" value={pendingReservations.length} />
                   <SummaryCard icon={<AlertTriangle />} label="Open Damage Reports" value={openDamageReports.length} />
+                </div>
+
+                <div className="dashboard-section-heading">
+                  <h2>Needs Attention</h2>
+                  <p>Review pickups, returns, and requests that need follow-up.</p>
                 </div>
 
                 <div className="dashboard-grid">
@@ -744,7 +899,9 @@ async function handleDeleteDamageReport(id) {
                     {pickupsToday.length === 0 ? <p className="empty-message">No pickups scheduled for today.</p> : pickupsToday.map(item => (
                       <div className="dashboard-action-row" key={item._id}>
                         <div className="dashboard-row-main"><strong>{equipmentName(item.equipmentId)}</strong><span>{customerName(item.customerId)}</span><small>{timeLabel(item.startDate)}</small></div>
-                        <button className="return-button" onClick={() => markPickedUp(item)}>Mark as picked up</button>
+                        <button className="return-button" disabled={processingActionId === item._id} onClick={() => markPickedUp(item)}>
+                          {processingActionId === item._id ? "Processing..." : "Mark as picked up"}
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -754,7 +911,30 @@ async function handleDeleteDamageReport(id) {
                     {returnsToday.length === 0 ? <p className="empty-message">No returns due today.</p> : returnsToday.map(item => (
                       <div className="dashboard-action-row" key={item.id}>
                         <div className="dashboard-row-main"><strong>{item.item}</strong><span>{item.name}</span><small>{timeLabel(item.dueDate)}</small></div>
-                        <button className="return-button" onClick={() => markReturned(item.id)}>Mark as returned</button>
+                        <button className="return-button" disabled={processingActionId === item.id} onClick={() => markReturned(item.id)}>
+                          {processingActionId === item.id ? "Processing..." : item.returnRequested ? "Confirm Return" : "Mark as returned"}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="content-card dashboard-panel early-return-panel">
+                    <div className="card-heading">
+                      <h3>Early Return Requests</h3>
+                      <span>{earlyReturnRequests.length} pending</span>
+                    </div>
+                    {earlyReturnRequests.length === 0 ? (
+                      <p className="empty-message">No pending early return requests.</p>
+                    ) : earlyReturnRequests.map(item => (
+                      <div className="dashboard-action-row" key={item.id}>
+                        <div className="dashboard-row-main">
+                          <strong>{item.name}</strong>
+                          <span>{item.item}</span>
+                          <small>Checked out {dateLabel(item.checkOutDate)} · Due {dateLabel(item.dueDate)}</small>
+                        </div>
+                        <button className="return-button" disabled={processingActionId === item.id} onClick={() => markReturned(item.id)}>
+                          {processingActionId === item.id ? "Processing..." : "Confirm Return"}
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -774,7 +954,10 @@ async function handleDeleteDamageReport(id) {
                     {pendingReservations.length === 0 ? <p className="empty-message">No pending requests.</p> : pendingReservations.slice(0, 5).map(item => (
                       <div className="dashboard-action-row" key={item._id}>
                         <div className="dashboard-row-main"><strong>{equipmentName(item.equipmentId)}</strong><span>{customerName(item.customerId)}</span><small>{dateLabel(item.startDate)} to {dateLabel(item.endDate)}</small></div>
-                        <div className="dashboard-button-group"><button className="approve-button" onClick={() => handleReservationDecision(item._id, "Approved")}>Approve</button><button className="reject-button" onClick={() => handleReservationDecision(item._id, "Rejected")}>Reject</button></div>
+                        <div className="dashboard-button-group">
+                          <button className="approve-button" disabled={processingActionId === item._id} onClick={() => handleReservationDecision(item._id, "Approved")}>Approve</button>
+                          <button className="reject-button" disabled={processingActionId === item._id} onClick={() => handleReservationDecision(item._id, "Rejected")}>Reject</button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -798,7 +981,15 @@ async function handleDeleteDamageReport(id) {
                 title="Equipment Management"
                 subtitle="Manage the items available for rent."
                 action={
-                  <button className="add-button" type="button" onClick={() => setShowEquipmentForm(value => !value)}>
+                  <button
+                    className="add-button"
+                    type="button"
+                    onClick={() => {
+                      setEditingEquipment(null);
+                      setEditEquipmentImage("");
+                      setShowEquipmentForm(value => !value);
+                    }}
+                  >
                     <Plus size={17} /> Add equipment
                   </button>
                 }
@@ -823,11 +1014,7 @@ async function handleDeleteDamageReport(id) {
 
                   <label>Category
                     <select value={equipmentForm.category} onChange={event => setEquipmentForm(previous => ({ ...previous, category: event.target.value }))}>
-                      <option>Camera</option>
-                      <option>Drone</option>
-                      <option>Accessories</option>
-                      <option>Audio</option>
-                      <option>Other</option>
+                      {EQUIPMENT_CATEGORIES.map(category => <option key={category}>{category}</option>)}
                     </select>
                   </label>
 
@@ -835,9 +1022,94 @@ async function handleDeleteDamageReport(id) {
                     <input required type="number" min="0.01" step="0.01" placeholder="Enter daily rental price" value={equipmentForm.pricePerDay} onChange={event => setEquipmentForm(previous => ({ ...previous, pricePerDay: event.target.value }))} />
                   </label>
 
+                  <label>Quantity
+                    <input
+                      required
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={equipmentForm.quantity}
+                      onChange={event => setEquipmentForm(previous => ({ ...previous, quantity: event.target.value }))}
+                    />
+                  </label>
+
                   <button className="add-button" type="submit" disabled={savingEquipment}>
                     {savingEquipment ? "Saving..." : "Save equipment"}
                   </button>
+                </form>
+              )}
+
+              {editingEquipment && (
+                <form className="equipment-form" onSubmit={handleSaveEquipmentEdit}>
+                  <div className="form-heading">
+                    <h3>Edit equipment</h3>
+                    <button type="button" aria-label="Close edit form" onClick={cancelEditingEquipment}>
+                      <X size={17} />
+                    </button>
+                  </div>
+
+                  <label className="equipment-image-field">Image
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={event => handleEquipmentImageChange(event, setEditEquipmentImage)}
+                    />
+                    <span className="equipment-image-help">Choose a replacement image (optional, max 5 MB)</span>
+                    {editEquipmentImage && (
+                      <img className="equipment-image-preview" src={editEquipmentImage} alt="Equipment preview" />
+                    )}
+                  </label>
+
+                  <label>Equipment
+                    <input
+                      required
+                      value={editEquipmentForm.equipmentName}
+                      onChange={event => setEditEquipmentForm(previous => ({ ...previous, equipmentName: event.target.value }))}
+                    />
+                  </label>
+
+                  <label>Category
+                    <select
+                      value={editEquipmentForm.category}
+                      onChange={event => setEditEquipmentForm(previous => ({ ...previous, category: event.target.value }))}
+                    >
+                      {!EQUIPMENT_CATEGORIES.includes(editEquipmentForm.category) && (
+                        <option value={editEquipmentForm.category}>{editEquipmentForm.category}</option>
+                      )}
+                      {EQUIPMENT_CATEGORIES.map(category => <option key={category}>{category}</option>)}
+                    </select>
+                  </label>
+
+                  <label>Price per day (₱)
+                    <input
+                      required
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      value={editEquipmentForm.pricePerDay}
+                      onChange={event => setEditEquipmentForm(previous => ({ ...previous, pricePerDay: event.target.value }))}
+                    />
+                  </label>
+
+                  <label>Total quantity
+                    <input
+                      required
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={editEquipmentForm.quantity}
+                      onChange={event => setEditEquipmentForm(previous => ({ ...previous, quantity: event.target.value }))}
+                    />
+                  </label>
+
+                  <div className="equipment-edit-actions">
+                    <button type="button" className="view-button" disabled={savingEquipmentEdit} onClick={cancelEditingEquipment}>
+                      Cancel
+                    </button>
+                    <button type="submit" className="add-button" disabled={savingEquipmentEdit}>
+                      {savingEquipmentEdit ? "Saving..." : "Save Changes"}
+                    </button>
+                  </div>
                 </form>
               )}
 
@@ -874,9 +1146,14 @@ async function handleDeleteDamageReport(id) {
                         </span>
                       </td>
                       <td>
-                        <button className="delete-button" onClick={() => deleteEquipment(item._id)}>
-                          Delete
-                        </button>
+                        <div className="equipment-row-actions">
+                          <button type="button" className="edit-button" onClick={() => startEditingEquipment(item)}>
+                            Edit
+                          </button>
+                          <button className="delete-button" onClick={() => deleteEquipment(item._id)}>
+                            Delete
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -915,23 +1192,30 @@ async function handleDeleteDamageReport(id) {
                           <th>END DATE</th>
                           <th>TOTAL PRICE</th>
                           <th>STATUS</th>
+                          <th>ACTIONS</th>
                         </tr>
                       </thead>
                       <tbody>
                         {reservations.map(item => {
-                          const rawStatus = String(item.status || "Pending").toLowerCase();
-                          const statusLabel =
-                            rawStatus === "pending" ? "Pending Approval" :
-                            rawStatus === "active" || rawStatus === "check-in" || rawStatus === "checked in" ? "Checked In" :
-                            rawStatus === "returned" ? "Returned" :
-                            rawStatus === "approved" ? "Approved" :
-                            rawStatus === "rejected" ? "Rejected" :
-                            item.status || "Pending Approval";
-                          const statusClass =
-                            statusLabel === "Pending Approval" ? "pending-status" :
-                            statusLabel === "Rejected" ? "unavailable" :
-                            statusLabel === "Returned" || statusLabel === "Checked In" || statusLabel === "Approved" ? "available" :
-                            "pending-status";
+                          const linkedRental = getLinkedRental(
+                            item,
+                            [...rentals, ...rentalHistory]
+                          );
+                          const statusLabel = getReservationDisplayStatus(item, linkedRental);
+                          const canReturn = linkedRental &&
+                            ["Active", "Overdue"].includes(
+                              linkedRental.rentalStatus || linkedRental.status
+                            );
+                          const statusClass = statusLabel === "Pending"
+                            ? "pending-status"
+                            : statusLabel === "Return Requested"
+                              ? "return-requested"
+                              : ["Rejected", "Cancelled"].includes(statusLabel)
+                                ? "unavailable"
+                                : "available";
+                          const isProcessing =
+                            processingActionId === item._id ||
+                            processingActionId === linkedRental?.id;
 
                           return (
                             <tr key={item._id}>
@@ -950,6 +1234,90 @@ async function handleDeleteDamageReport(id) {
                                 <span className={`status ${statusClass}`}>
                                   {statusLabel}
                                 </span>
+                              </td>
+                              <td>
+                                <div className="reservation-admin-actions">
+                                  {statusLabel === "Pending" && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="approve-button"
+                                        disabled={isProcessing}
+                                        onClick={() => handleReservationDecision(item._id, "Approved")}
+                                      >
+                                        <Check size={13} />
+                                        Approve
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="reject-button"
+                                        disabled={isProcessing}
+                                        onClick={() => handleReservationDecision(item._id, "Rejected")}
+                                      >
+                                        <X size={13} />
+                                        Reject
+                                      </button>
+                                    </>
+                                  )}
+                                  {statusLabel === "Approved" && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="approve-button"
+                                        disabled={isProcessing}
+                                        onClick={() => markPickedUp(item)}
+                                      >
+                                        <Check size={13} />
+                                        Mark as Picked Up
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="reject-button"
+                                        disabled={isProcessing}
+                                        onClick={() => handleCancelReservation(item)}
+                                      >
+                                        <X size={13} />
+                                        Cancel Reservation
+                                      </button>
+                                    </>
+                                  )}
+                                  {["Checked In", "Return Requested"].includes(statusLabel) && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="view-button"
+                                        disabled={isProcessing || !linkedRental}
+                                        onClick={() => setSelectedRentalDetails(linkedRental)}
+                                      >
+                                        <Eye size={13} />
+                                        View Rental
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="approve-button"
+                                        disabled={isProcessing || !canReturn}
+                                        onClick={() => linkedRental && markReturned(linkedRental.id)}
+                                      >
+                                        <Check size={13} />
+                                        {statusLabel === "Return Requested" ? "Confirm Return" : "Mark as Returned"}
+                                      </button>
+                                    </>
+                                  )}
+                                  {["Completed", "Rejected", "Cancelled"].includes(statusLabel) && (
+                                    <button
+                                      type="button"
+                                      className="view-button"
+                                      onClick={() => setSelectedReservationDetails({
+                                        reservation: item,
+                                        rental: linkedRental,
+                                        status: statusLabel
+                                      })}
+                                    >
+                                      <Eye size={13} />
+                                      View Details
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -971,7 +1339,11 @@ async function handleDeleteDamageReport(id) {
               <div className="content-card">
                 <div className="card-heading"><h3>Current rentals</h3><span>{rentals.length} records</span></div>
                 {loadingRentals ? <div className="empty-message">Loading rentals...</div> : (
-                  <RentalList rentals={rentals} markReturned={markReturned} />
+                  <RentalList
+                    rentals={rentals}
+                    markReturned={markReturned}
+                    processingActionId={processingActionId}
+                  />
                 )}
               </div>
             </section>
@@ -1042,6 +1414,11 @@ async function handleDeleteDamageReport(id) {
     </div>
   </section>
 )}        
+          {activePage === "Reports & Analytics" && (
+            <Suspense fallback={<div className="content-card empty-message">Loading reports and analytics...</div>}>
+              <ReportsAnalytics />
+            </Suspense>
+          )}
     {activePage === "Damage Reports" && (
       <section>
         <PageTitle
@@ -1165,6 +1542,106 @@ async function handleDeleteDamageReport(id) {
 
         </div>
       </main>
+      {selectedReservationDetails && (
+        <ReservationDetailsModal
+          reservation={selectedReservationDetails.reservation}
+          rental={selectedReservationDetails.rental}
+          status={selectedReservationDetails.status}
+          onClose={() => setSelectedReservationDetails(null)}
+        />
+      )}
+      {selectedRentalDetails && (
+        <RentalDetailsModal
+          rental={selectedRentalDetails}
+          onClose={() => setSelectedRentalDetails(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function formatModalDate(value) {
+  return value ? new Date(value).toLocaleString() : "Not recorded";
+}
+
+function ReservationDetailsModal({reservation, rental, status, onClose}) {
+  const customerName = [
+    reservation.customerId?.firstName,
+    reservation.customerId?.lastName
+  ].filter(Boolean).join(" ") || "Unknown customer";
+
+  return (
+    <div className="reservation-modal-overlay" onClick={event => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <section
+        className="reservation-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="reservation-details-title"
+      >
+        <div className="reservation-modal-heading">
+          <div>
+            <span className="section-label">RESERVATION RECORD</span>
+            <h2 id="reservation-details-title">View Details</h2>
+          </div>
+          <button type="button" className="modal-close-button" onClick={onClose} aria-label="Close details">
+            <X size={18} />
+          </button>
+        </div>
+        <dl className="reservation-detail-grid">
+          <div><dt>Reservation ID</dt><dd>{reservation._id}</dd></div>
+          <div><dt>Customer</dt><dd>{customerName}</dd></div>
+          <div><dt>Customer email</dt><dd>{reservation.customerId?.email || "Not recorded"}</dd></div>
+          <div><dt>Equipment</dt><dd>{reservation.equipmentId?.equipmentName || "Unknown equipment"}</dd></div>
+          <div><dt>Reservation date</dt><dd>{formatModalDate(reservation.reservationDate)}</dd></div>
+          <div><dt>Start date</dt><dd>{formatModalDate(reservation.startDate)}</dd></div>
+          <div><dt>End date</dt><dd>{formatModalDate(reservation.endDate)}</dd></div>
+          <div><dt>Checkout date</dt><dd>{formatModalDate(rental?.checkOutDate)}</dd></div>
+          <div><dt>Actual return date</dt><dd>{formatModalDate(rental?.actualReturnDate)}</dd></div>
+          <div><dt>Total rental price</dt><dd>₱{Number(reservation.totalPrice || 0).toLocaleString()}</dd></div>
+          <div><dt>Reservation status</dt><dd>{status}</dd></div>
+          <div><dt>Early return status</dt><dd>{rental?.returnRequested ? "Return Requested" : "No pending request"}</dd></div>
+        </dl>
+        <div className="reservation-modal-footer">
+          <button type="button" className="view-button" onClick={onClose}>Close</button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function RentalDetailsModal({rental, onClose}) {
+  return (
+    <div className="reservation-modal-overlay" onClick={event => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <section
+        className="reservation-modal rental-details-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="rental-details-title"
+      >
+        <div className="reservation-modal-heading">
+          <div>
+            <span className="section-label">LINKED RENTAL</span>
+            <h2 id="rental-details-title">Rental Details</h2>
+          </div>
+          <button type="button" className="modal-close-button" onClick={onClose} aria-label="Close rental details">
+            <X size={18} />
+          </button>
+        </div>
+        <dl className="reservation-detail-grid">
+          <div><dt>Checkout date</dt><dd>{formatModalDate(rental.checkOutDate)}</dd></div>
+          <div><dt>Due date</dt><dd>{formatModalDate(rental.dueDate)}</dd></div>
+          <div><dt>Rental amount</dt><dd>₱{Number(rental.totalAmount || 0).toLocaleString()}</dd></div>
+          <div><dt>Rental status</dt><dd>{rental.rentalStatus || rental.status}</dd></div>
+          <div><dt>Early return request</dt><dd>{rental.returnRequested ? "Return Requested" : "No pending request"}</dd></div>
+        </dl>
+        <div className="reservation-modal-footer">
+          <button type="button" className="view-button" onClick={onClose}>Close</button>
+        </div>
+      </section>
     </div>
   );
 }
@@ -1247,8 +1724,8 @@ function RentalPanel({rentals,markReturned,loading}) {
       {loading && <p className="empty-message">Loading rentals...</p>}
       {!loading && rentals.filter(r=>r.status==="Check-in").map(r=>(
         <div className="renter-item" key={r.id}>
-          <div><strong>{r.name}</strong><span>{r.item}</span></div>
-          <button title="Mark as returned" onClick={()=>markReturned(r.id)}><Check size={17}/></button>
+          <div><strong>{r.name}</strong><span>{r.item}</span>{r.returnRequested && <span className="status return-requested">Return Requested</span>}</div>
+          <button title={r.returnRequested ? "Confirm Return" : "Mark as returned"} onClick={()=>markReturned(r.id)}>{r.returnRequested ? "Confirm Return" : <Check size={17}/>}</button>
         </div>
       ))}
       <h4 className="pending-title">Pending Rentals</h4>
@@ -1307,7 +1784,7 @@ function DamagePanel({
   );
 }
 
-function RentalList({rentals,markReturned}) {
+function RentalList({rentals,markReturned,processingActionId}) {
   return (
     <div className="table-scroll">
       <table>
@@ -1316,8 +1793,8 @@ function RentalList({rentals,markReturned}) {
           {rentals.map(r=>(
             <tr key={r.id}>
               <td>{r.name}</td><td>{r.item}</td>
-              <td><span className={`status ${r.status==="Pending"?"pending-status":"available"}`}>{r.status}</span></td>
-              <td>{["Check-in", "Overdue"].includes(r.status) && <button className="return-button" onClick={()=>markReturned(r.id)}>Mark as returned</button>}</td>
+              <td><span className={`status ${r.returnRequested ? "return-requested" : r.status==="Pending"?"pending-status":"available"}`}>{r.returnRequested ? "Return Requested" : r.status}</span></td>
+              <td>{["Check-in", "Overdue"].includes(r.status) && <button className="return-button" disabled={processingActionId === r.id} onClick={()=>markReturned(r.id)}>{processingActionId === r.id ? "Processing..." : r.returnRequested ? "Confirm Return" : "Mark as returned"}</button>}</td>
             </tr>
           ))}
         </tbody>
